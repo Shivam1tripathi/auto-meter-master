@@ -66,6 +66,7 @@ try {
             Math.random = original;
           }
         });
+        await p.waitForFunction(() => !!window.sim);
       }
       const test = await import("./" + name + ".mjs");
       await test.default(p);

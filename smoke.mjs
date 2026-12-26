@@ -5,19 +5,36 @@ export default async function smoke(p) {
   await p.screenshot({ path: "menu.jpg" });
   if ((await p.locator("#home button").count()) !== 1)
     throw Error("Expected one Play button");
-  await p.click("#play");
+  await p.evaluate(() => {
+    document.querySelector("#play").click();
+    if (document.querySelector("#home"))
+      throw Error("Play left wallpaper visible");
+  });
+  await p.waitForSelector('#ride[data-view="follow"]');
   await p.waitForTimeout(650);
   await p.screenshot({ path: "parked.jpg" });
+  if (await p.locator("#horn,#lights").count())
+    throw Error("Unexpected horn or lights button");
+  await p.keyboard.press("h");
+  await p.keyboard.press("l");
+  await p.keyboard.press("l");
   const stats = () => p.locator(".stats").innerText();
   if (await p.locator("#camera,#undo,#clear").count())
     throw Error("Route controls still visible");
   const initial = await p.locator("#radar").evaluate((el) => el.toDataURL());
+  await p.waitForFunction(
+    (before) => document.querySelector("#radar").toDataURL() !== before,
+    initial,
+  );
   const r = await p.locator("#radar").boundingBox();
   await p.mouse.click(r.x + 50, r.y + 65);
   await p.keyboard.press("m");
   await p.keyboard.press("r");
-  if (initial !== (await p.locator("#radar").evaluate((el) => el.toDataURL())))
-    throw Error("Editable mini-map");
+  if (
+    (await p.isVisible("#p0")) ||
+    (await p.locator("#mapTools.onTrip").count())
+  )
+    throw Error("Unexpected route selection");
   await p.waitForSelector("#mapLocate");
   await p.click("#mapAll");
   await p.click("#mapLocate");

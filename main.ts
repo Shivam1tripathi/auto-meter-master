@@ -179,7 +179,14 @@ function home() {
     save.violations +
     "</b></span></div>" +
     "</div></section>";
-  on("play", () => start(3, 0, 0, true));
+  on("play", () => {
+    const seed = Math.floor(Math.random() * 4294967296);
+    // Paint the transition before Three.js builds the city on the main thread.
+    app.innerHTML = '<div id="startingRide" role="status">Loading city…</div>';
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => start(3, 0, 0, true, seed));
+    });
+  });
 }
 function start(
   l: number,
@@ -249,7 +256,6 @@ function start(
       .map((k, i) => btn(k, ["◀", "▶", "▼", "▲", "■"][i]))
       .join("") +
     "</div>" +
-    btn("horn", "📣") +
     btn("go", "CHALO BHAIYA!", "gold") +
     "</div></footer></section>";
   const board = $("#board"),
@@ -401,7 +407,7 @@ function start(
   const trace = [[car.x, car.z]];
   let alertUntil = 0,
     wreckTime = 0;
-  let view = world ? "street" : "map",
+  let view = world ? (free ? "follow" : "street") : "map",
     orbit = 0.85,
     lastFinger = 0,
     displayAngle = 0;
@@ -412,7 +418,7 @@ function start(
   on("regionMap", () => {
     if (!world || over || modal.open || transfer || fareOpen || wait) return;
     keys.clear();
-    switchView(view === "map" ? (begun ? "follow" : "street") : "map");
+    switchView(view === "map" ? (free || begun ? "follow" : "street") : "map");
   });
   const cameraButton = $("#cameraMode");
   cameraButton.hidden = !world;
@@ -698,6 +704,7 @@ function start(
       ["C", "Switch camera"],
       ["F", "Pay for petrol"],
       ["H", "Horn"],
+      ["L", "Toggle headlights"],
       ["P / Esc", "Pause or resume"],
     ];
     popup(
@@ -742,7 +749,11 @@ function start(
   on("pause", () => pause());
   on("go", toggle);
   on("sound", sound);
-  on("horn", () => beep(440, 0.32, 355));
+  let manualLights: boolean | undefined;
+  function lightsOn() {
+    const hour = hourAt(save.seconds);
+    return manualLights ?? (hour < 7 || hour >= 17 || weather() !== "Clear");
+  }
   window.onkeydown = (e) => {
     if (
       modal.open &&
@@ -792,7 +803,19 @@ function start(
     if (e.code === "KeyP" || e.code === "Escape") pause();
     if (e.code === "KeyM") mapButton.click();
     if (e.code === "KeyC") cameraButton.click();
-    if (e.code == "KeyH") $("#horn").click();
+    if (view !== "map" || !world) {
+      if (e.code === "KeyH") {
+        if (dancing) tapDrum();
+        else {
+          beep(405, 0.39, 384);
+          beep(508, 0.34, 485);
+        }
+      }
+      if (e.code === "KeyL") {
+        manualLights = !lightsOn();
+        paint();
+      }
+    }
   };
   document.onvisibilitychange = () => {
     if (document.hidden && begun) pause();
@@ -1332,7 +1355,7 @@ function start(
         dancing = true;
         switchView("follow");
         message = "Tap the drum on each beat!";
-        $("#horn").textContent = "🥁";
+        $("#go").before(drum);
       });
     refresh();
   }
@@ -1340,16 +1363,18 @@ function start(
     beat = -1,
     hits = 0,
     lastHit = -1;
-  const horn = $("#horn").onclick;
-  $("#horn").onclick = (e) => {
-    if (!dancing) return horn?.call($("#horn"), e);
+  const drum = document.createElement("button");
+  drum.textContent = "🥁";
+  drum.title = "Tap drum (H)";
+  drum.onclick = tapDrum;
+  function tapDrum() {
     if (beat != lastHit && elapsed % 1 < 0.45) {
       hits++;
       lastHit = beat;
       message = hits + " / 4 beats!";
       beep(300);
     }
-  };
+  }
   function updateShift(dt: number) {
     const previous = save.seconds;
     const report = advanceDay(save, dt);
@@ -1401,6 +1426,15 @@ function start(
     if (modal.open || over || choosing || fareOpen || (world && view === "map"))
       return;
     if (!begun) {
+      // Animate traffic while parked without starting the shift or spending fuel.
+      if (free && world) {
+        for (let left = dt; left > 0; left -= 1 / 60) {
+          const step = Math.min(left, 1 / 60);
+          elapsed += step;
+          people = pedestrians(elapsed);
+          trafficStep(bots, step, block, car, elapsed, people);
+        }
+      }
       if (keys.has("left") || keys.has("right"))
         move(dt, keys, bots, block, slow);
       return;
@@ -1474,7 +1508,7 @@ function start(
         message = "Traffic changed! Check the coloured lanes.";
     }
     if (block >= 0 && elapsed >= until) {
-      $("#horn").style.background = "";
+      drum.style.background = "";
       if (hits >= 4)
         party.forEach((p) => {
           if (p === active()) p.mood = Math.min(100, p.mood + 20);
@@ -1482,15 +1516,15 @@ function start(
       block = -1;
       if (wait) switchView("follow");
       wait = dancing = false;
-      $("#horn").textContent = "📣";
+      drum.remove();
       message = hits >= 4 ? "Wah! +20 patience" : "Road clear!";
     }
     if (dancing && beat != Math.floor(elapsed)) {
       beat = Math.floor(elapsed);
       beep(170, 0.22, 45);
-      $("#horn").style.background = "#ffcc00";
+      drum.style.background = "#ffcc00";
     }
-    if (dancing && elapsed % 1 > 0.45) $("#horn").style.background = "";
+    if (dancing && elapsed % 1 > 0.45) drum.style.background = "";
     for (const p of party)
       if (!free && p === active()) {
         p.mood -= ((dt * 100) / p.limit) * (wait ? 1.5 : p.state ? 0.82 : 1);
@@ -1731,6 +1765,7 @@ function start(
       displayAngle,
       cockpit,
       car.steer,
+      lightsOn(),
       save.color,
       view,
       orbit,
@@ -1762,6 +1797,7 @@ function start(
         transfer,
         hourAt(save.seconds),
         weather(),
+        lightsOn(),
       );
       lastRender = key;
     }
@@ -2118,7 +2154,7 @@ function start(
       displayAngle = car.yaw;
       if (!modal.open && (view !== "map" || (!world && begun))) paint();
       if (now - ui > 100) {
-        if (begun && !modal.open) refresh();
+        if ((begun || free) && !modal.open) refresh();
         ui = now;
       }
     }
