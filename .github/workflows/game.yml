@@ -17,10 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -33,14 +33,14 @@ jobs:
         run: |
           google-chrome --version
           npm run test:browser
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: tested-game
           path: dist/
           if-no-files-found: error
           retention-days: 3
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: browser-screenshots
@@ -60,10 +60,10 @@ jobs:
     env:
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tested-game
           path: .vercel/output/static
@@ -88,6 +88,11 @@ jobs:
           vercel deploy --prebuilt --prod --yes --meta "verifiedCommit=$GITHUB_SHA"
           for attempt in {1..10}; do
             if curl -fsSL --max-time 15 "https://auto-meter-master.vercel.app/?release=$GITHUB_SHA" -o live.html && cmp -s live.html .vercel/output/static/index.html; then
+              cd .vercel/output/static
+              while IFS= read -r -d '' file; do
+                echo "Checking $file"
+                curl --compressed -fsSL --retry 2 --max-time 30 "https://auto-meter-master.vercel.app/${file#./}?release=$GITHUB_SHA" | cmp - "$file"
+              done < <(find . -type f ! -name index.html -print0)
               echo "Verified https://auto-meter-master.vercel.app" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
