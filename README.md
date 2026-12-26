@@ -18,7 +18,8 @@ A local browser game built with TypeScript, Vite and Three.js. Use Node 22.20 or
 - Daily Jugaad rotates at midnight India time. Garage paint, career stars and earnings are stored in this browser. Clearing site data clears the save.
 
 ## Verification and distribution
-- `npm test` checks pathfinding, estimates feasible trips and checks rating thresholds.
-- With the dev server on port 5173 and Chrome installed, `node smoke.mjs` checks keyboard driving, braking and the level 10 traffic scene in a temporary browser profile and writes local QA screenshots.
+- Run `npm ci` with Node 22 and Chrome installed, then `npm run verify`. This runs gameplay tests, type checking, the Vite build and all four Chrome scenarios. `npm run test:browser` requires an existing build. It starts and closes its own local servers.
+- Three scenarios use a controlled clock and an empty road to isolate traffic signals, rollover, fares, boarding, drop-off and damage. The smoke test runs the production bundle with live traffic.
+- GitHub Actions checks pushes and pull requests. Successful checks on the current `main` commit fast-forward `production`, the only branch configured for Vercel deployment. Do not push to `production` manually. Re-run the workflow on `main` to retry a failed check.
 - `npm run build` type-checks and produces the static dist directory for hosting at the root of a site. Localhost challenge links only work on the computer running the game. For friends on other devices, serve dist at a reachable URL and create the links from there. Challenge scores in URLs are informal and unverified.
 - This prototype uses a single neighborhood, simplified traffic, synthesized effects, English controls and Hinglish dialogue. There is no account service or public leaderboard.

@@ -1,13 +1,4 @@
-import { chromium } from "playwright-core";
-const browser = await chromium.launch({ channel: "chrome", headless: true });
-try {
-  const p = await browser.newPage({ viewport: { width: 1200, height: 760 } });
-  p.setDefaultTimeout(15000);
-  p.on("pageerror", (e) => console.log("ERROR", e));
-  p.on("console", (m) => {
-    if (m.type() == "warning" || m.type() == "error") console.log(m.text());
-  });
-  await p.goto("http://127.0.0.1:5173/");
+export default async function smoke(p) {
   await p.waitForSelector("#play");
   await p.evaluate(() => document.fonts.ready);
   await p.waitForTimeout(650);
@@ -27,6 +18,11 @@ try {
   await p.keyboard.press("r");
   if (initial !== (await p.locator("#radar").evaluate((el) => el.toDataURL())))
     throw Error("Editable mini-map");
+  await p.waitForSelector("#mapLocate");
+  await p.click("#mapAll");
+  await p.click("#mapLocate");
+  await p.keyboard.press("m");
+  await p.waitForSelector("#mapLocate", { state: "hidden" });
   console.log("Map is read-only");
   await p.waitForTimeout(800);
   if (!(await stats()).includes("0.00 km")) throw Error("Uncommanded movement");
@@ -66,6 +62,8 @@ try {
   await p.click("#retry");
   await p.click("#findRide");
   await p.click("#intercity");
+  await p.click("#rejectTrip");
+  await p.click("#acceptTrip");
   await p.waitForSelector("#p0");
   if ((await p.locator("#ride h2").innerText()) !== "Intercity")
     throw Error("Wrong ride type");
@@ -74,6 +72,4 @@ try {
   await p.keyboard.up("ArrowUp");
   console.log("Finale", await stats());
   await p.screenshot({ path: "traffic.jpg" });
-} finally {
-  await browser.close();
 }

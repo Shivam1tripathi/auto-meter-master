@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "tsx test.ts"
+    "test": "tsx test.ts",
+    "test:browser": "node browser-tests.mjs",
+    "verify": "npm test && npm run build && npm run test:browser"
   },
   "dependencies": {
     "@fontsource/baloo-2": "^5.2.0",

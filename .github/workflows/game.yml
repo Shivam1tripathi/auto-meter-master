@@ -1,0 +1,62 @@
+name: Game CI and Vercel release
+
+on:
+  push:
+    branches-ignore: [production]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: game-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Gameplay, physics, fares and routing
+        run: npm test
+      - name: Type check and production build
+        run: npm run build
+      - name: Chrome scenarios and production smoke test
+        run: |
+          google-chrome --version
+          npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-screenshots
+          path: '*.jpg'
+          if-no-files-found: ignore
+          retention-days: 5
+
+  release:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: vercel-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fast-forward Vercel production to the tested main commit
+        run: |
+          latest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$latest" != "$GITHUB_SHA" ]; then
+            echo "Superseded by a newer commit. Skipping release."
+            exit 0
+          fi
+          git push origin HEAD:refs/heads/production
