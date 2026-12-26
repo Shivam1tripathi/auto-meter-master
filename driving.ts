@@ -24,7 +24,7 @@ import {
 } from "./road";
 import { crossings, refreshSignals, violations, type Walker } from "./rules";
 import { markPanel, type Bodywork } from "./bodywork";
-import { manageFlow, resetPatrol } from "./flow";
+import { manageFlow, resetPatrol, POLICE_NUDGE } from "./flow";
 import { predict, advance, resetPlan } from "./commute";
 import { ends, roads } from "./game";
 export const X = (i: number) => ((i % 4) - 1.5 + nodeCenter(i)) * BLOCK,
@@ -42,6 +42,7 @@ export type Bot = Vehicle & {
     until: number;
     back: number;
     merged: boolean;
+    assist?: { remaining: number; direction: number };
   };
   rush: boolean;
   indicator: number;
@@ -393,6 +394,7 @@ export function trafficStep(
   player: Vehicle,
   time = 0,
   people?: Walker[],
+  onNudge?: () => void,
 ) {
   const directed = manageFlow(
     cars,
@@ -414,6 +416,27 @@ export function trafficStep(
     const local = nearbyTraffic(car);
     const next = predict(car, dt, local, player, time, people);
     if (next.step === 0) continue;
+    // Check the entire remaining nudge each frame in case someone moves into it.
+    const target = next.nudge;
+    if (
+      target &&
+      (contact(target.x, target.z, block) ||
+        contact(next.x, next.z, block) ||
+        clearance(target, player) < 0.85 ||
+        local.some(
+          (o) =>
+            o !== car &&
+            Math.abs(o.x - target.x) < 2 &&
+            Math.abs(o.z - target.z) < 2 &&
+            clearance(target, o) < 0.85,
+        ) ||
+        people?.some(
+          (w) =>
+            Math.hypot(w.x - target.x, w.z - target.z) < 1.2 ||
+            Math.hypot(w.x - next.x, w.z - next.z) < 1.2,
+        ))
+    )
+      continue;
     if (
       car.velocity < 0 &&
       (contact(next.x, next.z, block) ||
@@ -470,6 +493,15 @@ export function trafficStep(
       continue;
     // Tickets accrue without freezing a moving vehicle mid-manoeuvre.
     car.police.check(car, { ...next, speed: car.velocity }, time, dt, false);
+    if (next.nudge && car.guidance?.assist) {
+      const assist = car.guidance.assist;
+      if (
+        assist.remaining === POLICE_NUDGE &&
+        Math.hypot(car.x - player.x, car.z - player.z) < 28
+      )
+        onNudge?.();
+      assist.remaining = Math.max(0, assist.remaining - next.step);
+    }
     advance(car, next);
   }
   return directed;

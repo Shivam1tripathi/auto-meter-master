@@ -752,6 +752,52 @@ for (const obstacle of ["person", "player", "car"]) {
   }
   assert(called);
 }
+// A boxed-in bot ignores its first order. The officer can ease it aside
+// once, but must leave a crossing pedestrian and the player's auto alone.
+for (const obstacle of ["none", "walker", "player", "bot"]) {
+  const observer = driver().car,
+    x = observer.x + 10,
+    z = observer.z;
+  const jam = fleet(1, 0).slice(0, 4);
+  const stuck = jam[0];
+  Object.assign(stuck, { x, z, yaw: 0, velocity: 0, rush: false, damage: 9 });
+  for (const [i, dx, dz] of [
+    [1, 1.55, 0],
+    [2, -1.55, 0],
+    [3, obstacle === "bot" ? 0 : 2.2, obstacle === "bot" ? -1 : -1.6],
+  ]) {
+    Object.assign(jam[i], {
+      x: x + dx,
+      z: z + dz,
+      yaw: 0,
+      velocity: 0,
+      damage: 100,
+    });
+  }
+  if (obstacle === "player") Object.assign(observer, { x, z: z - 1 });
+  const walkers =
+    obstacle === "walker"
+      ? [{ x, z: z - 1, yaw: 0, moving: true, tilt: 0, lift: 0 }]
+      : [];
+  let nudges = 0;
+  for (let frame = 1; frame <= 540; frame++) {
+    const old = stuck.z;
+    trafficStep(jam, 1 / 60, -1, observer, frame / 60, walkers, () => nudges++);
+    assert(Math.abs(stuck.z - old) < 0.012);
+    assert(stuck.x === x && stuck.damage === 9);
+    if (frame < 375 || obstacle !== "none")
+      assert(Math.abs(stuck.z - z) < 1e-6);
+  }
+  assert(nudges === (obstacle === "none" ? 1 : 0));
+  if (obstacle === "none") {
+    assert(Math.abs(z - stuck.z - 0.48) < 1e-6);
+    jam.pop();
+    for (let f = 541; f <= 780; f++)
+      trafficStep(jam, 1 / 60, -1, observer, f / 60, []);
+    assert(stuck.x > x + 2 && stuck.z < z - 1);
+  }
+}
+console.log("Passed delayed police nudge, clearance and return to driving");
 // A wreck remains where it stopped. Red-light queues keep their place.
 
 {

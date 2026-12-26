@@ -16,6 +16,8 @@ import {
 } from "./rules";
 import { resetPlan } from "./commute";
 
+// At most 30% of one lane per order, even when the driver stays stuck.
+export const POLICE_NUDGE = 0.48;
 type Watch = { distance: number; idle: number };
 type Patrol = { clock: number; tick: number; watch: Map<Bot, Watch> };
 const patrols = new WeakMap<Bot[], Patrol>();
@@ -92,7 +94,19 @@ export function manageFlow(
         if (car.velocity < 0) car.velocity = 0;
         car.guidance = undefined;
         w.idle = 0;
-      } else priority.push(car);
+      } else {
+        priority.push(car);
+        const order = car.guidance;
+        if (
+          w.idle >= 1.25 &&
+          !order.assist &&
+          car.stun <= 0 &&
+          !crossingAhead(car, people, 3)
+        ) {
+          order.back = 0;
+          order.assist = { remaining: POLICE_NUDGE, direction: 0 };
+        }
+      }
       continue;
     }
     if (

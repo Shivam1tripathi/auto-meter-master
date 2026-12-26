@@ -1505,8 +1505,13 @@ function start(
       const t = elapsed - left + step;
       people = pedestrians(t);
       animateHits(people, step);
-      const directed = trafficStep(bots, step, block, car, t, people);
-      if (directed && !wait) {
+      let nudged = false;
+      const directed = trafficStep(bots, step, block, car, t, people, () => {
+        nudged = true;
+      });
+      if (nudged && !wait)
+        warn("Traffic police moving a vehicle aside · Keep clear", 2.6);
+      else if (directed && !wait) {
         warn("Traffic police directing drivers · Leave space", 2.6);
       }
       if (wait) continue;

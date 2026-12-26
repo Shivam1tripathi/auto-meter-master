@@ -231,6 +231,39 @@ export function predict(
     p.delay = 7;
     order.merged = true;
   }
+  // If a normal merge is blocked, ease the vehicle toward the other lane.
+  // The traffic step checks each increment before consuming the distance.
+  const assist = order?.assist;
+  if (
+    assist &&
+    !order?.merged &&
+    !p.curve &&
+    ahead > 5 &&
+    ahead < BLOCK - 5 &&
+    !stopForLight &&
+    gap <= (rush ? 1.56 : 1.95) &&
+    !crossingAhead(car, people ?? [], 3)
+  ) {
+    if (!assist.direction) assist.direction = lateral < LANE ? 1 : -1;
+    const side = assist.direction;
+    const room = side > 0 ? 1.5 * LANE - lateral : lateral - 0.5 * LANE;
+    const step = Math.max(0, Math.min(assist.remaining, dt * 0.65, room));
+    car.velocity = 0;
+    car.braking = true;
+    car.indicator = -side;
+    return {
+      x: car.x + dz * side * step,
+      z: car.z - dx * side * step,
+      yaw: Math.atan2(dz, dx),
+      angle: 0,
+      step,
+      nudge: {
+        x: car.x + dz * side * Math.min(room, assist.remaining),
+        z: car.z - dx * side * Math.min(room, assist.remaining),
+        yaw: Math.atan2(dz, dx),
+      },
+    };
+  }
   const roadSection =
     ahead > (rush ? 13 : 15) && ahead < BLOCK - (rush ? 6 : 8);
   const setupTurn = live && turn !== 0 && ahead < 36;
