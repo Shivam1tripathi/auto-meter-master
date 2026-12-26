@@ -17,7 +17,7 @@ const fixture = {
         `
    bots.length=0;
    window.sim={
-     car, bay:()=>stopBay(active()),
+     car, rules, bay:()=>stopBay(active()),
      advance(seconds){
        for(let n=0;n<Math.round(seconds*60)&&!over;n++)tick(1/60);
        if(!over)refresh();

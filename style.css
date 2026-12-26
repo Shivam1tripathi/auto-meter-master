@@ -152,8 +152,7 @@ h1 small {
 }
 .row,
 header,
-footer,
-.stats {
+footer {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -347,9 +346,6 @@ meter {
   height: 100%;
   cursor: grab;
 }
-#ride[data-view="street"] #go {
-  display: none;
-}
 #ride[data-view="follow"] #board {
   cursor: default;
 }
@@ -451,13 +447,6 @@ header button {
   padding: 8px 14px;
   box-shadow: 0 3px #060f21;
 }
-.stats {
-  font-weight: 800;
-  color: #ffdb48;
-}
-#go {
-  font-size: 21px;
-}
 #card {
   width: 100%;
   border-radius: 12px;
@@ -512,8 +501,7 @@ header button {
     font-size: 11px;
   }
   header button,
-  footer button,
-  #go {
+  footer button {
     font-size: 14px;
     padding: 8px 10px;
     border-radius: 12px;
@@ -521,10 +509,6 @@ header button {
   #timer {
     font-size: 19px;
     padding: 4px 9px;
-  }
-  .stats {
-    width: 100%;
-    font-size: 14px;
   }
 }
 @media (orientation: portrait) {
@@ -606,8 +590,5 @@ header button {
   header,
   footer {
     padding: 3px;
-  }
-  .stats {
-    width: auto;
   }
 }

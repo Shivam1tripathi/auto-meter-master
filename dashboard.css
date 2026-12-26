@@ -494,22 +494,28 @@
   font-size: 9cqw;
   letter-spacing: 0.08em;
 }
-#ride .stats {
-  color: #d1dfed;
-  font-size: 14px;
-  letter-spacing: 0.2px;
-  white-space: normal;
-  line-height: 1.6;
-  text-align: left;
-  display: block;
+#ride footer {
+  justify-content: center;
 }
-#ride #go {
-  color: #122337;
-  background: #ffc542;
-  font-size: 15px;
-}
-#ride #go:empty {
-  display: none;
+@media (min-width: 740px) and (pointer: fine) {
+  #ride[data-view="follow"] {
+    grid-template-rows: 62px minmax(0, 1fr);
+    position: relative;
+  }
+  #ride[data-view="follow"] footer {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    background: #091727ed;
+    border: 1px solid #ffffff30;
+    border-radius: 14px;
+    padding: 10px 16px;
+  }
+  #ride[data-view="follow"] footer .row:has(> #pad:only-child) {
+    display: none;
+  }
 }
 #ride[data-view="map"] #board {
   width: min(100%, calc((100dvh - 144px) * 1.555));
@@ -560,8 +566,7 @@
   #ride .row {
     gap: 4px;
   }
-  #ride button,
-  #ride #go {
+  #ride button {
     min-width: 30px;
     min-height: 30px;
     font-size: 14px;
@@ -605,9 +610,6 @@
   #ride #law strong {
     padding: 3px 7px;
   }
-  #ride .stats {
-    font-size: 11px;
-  }
   #ride .dial {
     width: clamp(94px, 22vw, 130px);
     right: 8px;
@@ -639,9 +641,6 @@
   }
   #ride #timer {
     left: 47%;
-  }
-  #ride .stats {
-    text-align: center;
   }
   #ride #law div {
     max-width: 100px;

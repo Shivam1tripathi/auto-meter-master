@@ -27,7 +27,7 @@ export default async function crossing(p) {
   await advance(1);
   await p.keyboard.up("Space");
   assert.equal(await p.locator("#acceptFare").count(), 0);
-  assert.doesNotMatch(await p.innerText(".stats"), /Fines/);
+  assert.equal(await p.evaluate(() => window.sim.rules.fines), 0);
   assert.equal(
     await p.locator("#law .green").count(),
     0,

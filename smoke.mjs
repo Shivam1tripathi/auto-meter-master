@@ -18,7 +18,11 @@ export default async function smoke(p) {
   await p.keyboard.press("h");
   await p.keyboard.press("l");
   await p.keyboard.press("l");
-  const stats = () => p.locator(".stats").innerText();
+  const stats = () => p.innerText("#speedGauge");
+  if ((await p.isVisible("#go")) || (await p.locator(".stats").count()))
+    throw Error("Unexpected driving footer details");
+  await p.waitForSelector("#cashBalance");
+  await p.waitForSelector("#earnedToday");
   if (await p.locator("#camera,#undo,#clear").count())
     throw Error("Route controls still visible");
   const initial = await p.locator("#radar").evaluate((el) => el.toDataURL());
@@ -38,14 +42,14 @@ export default async function smoke(p) {
   await p.waitForSelector("#mapLocate");
   await p.click("#mapAll");
   await p.click("#mapLocate");
-  await p.keyboard.press("m");
+  await p.click("#mapBack");
   await p.waitForSelector("#mapLocate", { state: "hidden" });
   console.log("Map is read-only");
   await p.waitForTimeout(800);
-  if (!(await stats()).includes("0.00 km")) throw Error("Uncommanded movement");
+  if ((await stats()) !== "0") throw Error("Uncommanded movement");
   await p.keyboard.down("w");
   await p.waitForFunction(
-    () => !document.querySelector(".stats").textContent.includes("0.00 km"),
+    () => Number(document.querySelector("#speedGauge").textContent) > 0,
   );
   await p.waitForTimeout(780);
   await p.keyboard.up("w");
@@ -78,8 +82,13 @@ export default async function smoke(p) {
   await p.keyboard.press("p");
   await p.click("#retry");
   await p.click("#findRide");
+  if ((await p.innerText("#intercity small")) !== "Random destination")
+    throw Error("Intercity destination shown before selection");
   await p.click("#intercity");
+  const route = await p.innerText("#booking h2");
   await p.click("#rejectTrip");
+  if ((await p.innerText("#booking h2")) === route)
+    throw Error("Repeated the rejected destination");
   await p.click("#acceptTrip");
   await p.waitForSelector("#p0");
   if ((await p.locator("#ride h2").innerText()) !== "Intercity")
@@ -89,4 +98,17 @@ export default async function smoke(p) {
   await p.keyboard.up("ArrowUp");
   console.log("Finale", await stats());
   await p.screenshot({ path: "traffic.jpg" });
+  await p.click("#pause");
+  await p.waitForSelector("#pit");
+  const paused = await stats();
+  await p.waitForTimeout(350);
+  if ((await stats()) !== paused) throw Error("Ride continued while paused");
+  await p.click("#resume");
+  await p.waitForSelector("#p0");
+  if ((await p.innerText("#ride h2")) !== "Intercity")
+    throw Error("Resume lost the active ride");
+  await p.click("button#home");
+  await p.waitForSelector("#home #play");
+  if (await p.locator("#ride, dialog[open]").count())
+    throw Error("Home left the ride or pause dialog open");
 }

@@ -244,19 +244,18 @@ function start(
     (free
       ? '<div id="request">' +
         btn("findRide", "Find ride", "gold") +
-        '<section id="rideChoice" hidden><b>Which ride do you want?</b><button id="local">Local<small>Stay in the city</small></button><button id="intercity">Intercity<small>Cross Sarju Forest</small></button><button id="cancelChoice">Back to driving</button></section></div><div class="card" id="p0" hidden></div>'
+        '<section id="rideChoice" hidden><b>Which ride do you want?</b><button id="local">Local<small>Stay in the city</small></button><button id="intercity">Intercity<small>Random destination</small></button><button id="cancelChoice">Back to driving</button></section></div><div class="card" id="p0" hidden></div>'
       : party
           .map((_, i) => '<div class="card" id="p' + i + '"></div>')
           .join("")) +
     '<div id="note"></div><div id="customerLine" hidden></div></aside><div id="board"><div id="cab"><span>FARE<b id="cabFare">₹0</b></span></div><div id="law"></div><div id="alerts" role="status" hidden></div><button id="repair" hidden></button><section id="pumpPanel" hidden><fieldset id="amounts"><legend></legend><input name="litres" type="range" aria-label="Petrol to add in litres" min="0.1" step="0.1" max="4.2" value="0.5"><div><span>0.1 L</span><span>Full</span></div></fieldset><button id="refuel"></button></section><canvas id="overlay" width="1512" height="972"></canvas><canvas id="radar" width="520" height="396"></canvas>' +
     speedometer() +
-    '</div></div><footer><div id="autoHealth"><span>Auto health</span><b>100%</b><div role="meter" aria-label="Auto health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></div></div><div id="fuel"><span>Petrol</span><b></b><progress aria-label="Petrol" max="4.2"></progress></div><div class="stats"></div><div class="row">' +
+    '</div></div><footer><div id="autoHealth"><span>Auto health</span><b>100%</b><div role="meter" aria-label="Auto health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></div></div><div id="fuel"><span>Petrol</span><b></b><progress aria-label="Petrol" max="4.2"></progress></div><div class="row">' +
     '<div id="pad">' +
     ["left", "right", "down", "up", "brake"]
       .map((k, i) => btn(k, ["◀", "▶", "▼", "▲", "■"][i]))
       .join("") +
     "</div>" +
-    btn("go", "CHALO BHAIYA!", "gold") +
     "</div></footer></section>";
   const board = $("#board"),
     canvas = $("#overlay") as HTMLCanvasElement,
@@ -276,7 +275,7 @@ function start(
   if (free) {
     $("#timer").classList.add("daily");
     $("#timer").innerHTML =
-      '<span id="targetText"></span><span class="track"><i id="targetFill"></i></span>';
+      '<span class="balances"><span>Total cash <strong id="cashBalance"></strong></span><span>Today <strong id="earnedToday"></strong><span id="targetText"></span></span></span><span class="track"><i id="targetFill"></i></span>';
   }
   const fuel = tank(save.litres),
     emptyKeys = new Set<string>();
@@ -314,7 +313,9 @@ function start(
     { passive: false },
   );
   let warning = "",
-    warningEnd = 0;
+    warningEnd = 0,
+    lowFuelUntil = 0,
+    fuelWasLow = false;
   function warn(msg: string, seconds: number) {
     warning = msg;
     warningEnd = elapsed + seconds;
@@ -487,14 +488,12 @@ function start(
     ["Clear", "Rain", "Clear", "Fog"][
       (Math.floor(save.seconds / 120) + save.dayNumber - 1) % 4
     ];
-  function nextOffer(change = true) {
-    if (change) {
-      const here = cityId(car.x, car.z);
-      const choices = cities
-        .map((_, i) => i)
-        .filter((i) => i !== here && i !== destinationCity);
-      destinationCity = choices[Math.floor(Math.random() * choices.length)];
-    }
+  function nextOffer() {
+    const here = cityId(car.x, car.z);
+    const choices = cities
+      .map((_, i) => i)
+      .filter((i) => i !== here && i !== destinationCity);
+    destinationCity = choices[Math.floor(Math.random() * choices.length)];
     intercity = true;
     const passenger = newRequest();
     preview = passenger;
@@ -547,11 +546,6 @@ function start(
     e.preventDefault();
     dismissOffer(false);
   };
-  function pickCity() {
-    const here = cityId(car.x, car.z);
-    const others = cities.map((_, i) => i).filter((i) => i !== here);
-    destinationCity = others[Math.floor(Math.random() * others.length)];
-  }
   function localize(p: (typeof party)[number]) {
     const here = Math.floor(p.a / 12);
     if (intercity) {
@@ -572,8 +566,6 @@ function start(
   function newRequest() {
     const here = cityId(car.x, car.z),
       offset = here * 12;
-    if (intercity && (destinationCity < 0 || destinationCity === here))
-      pickCity();
     const distance = (i: number) =>
       Math.hypot(car.x - x(i + offset), car.z - z(i + offset));
     const nearest = ids.reduce((best, n) =>
@@ -607,11 +599,8 @@ function start(
       $("#rideChoice").hidden = !open;
       $("#note").hidden = open;
       if (open) {
-        pickCity();
         const here = cities[cityId(car.x, car.z)].name;
         $("#local small").textContent = "Within " + here;
-        $("#intercity small").textContent =
-          here + " → " + cities[destinationCity].name;
       }
       refresh();
       paint();
@@ -625,16 +614,12 @@ function start(
         if (!choosing || active() || over || modal.open) return;
         intercity = id === "intercity";
         if (intercity) {
-          nextOffer(false);
+          nextOffer();
           return;
         }
         assignRequest(newRequest());
         showChoices(false);
       });
-  }
-  function toggle() {
-    if (view !== "follow" && world) switchView("follow");
-    else pause();
   }
   function press(k: string) {
     if (over || modal.open || choosing) return;
@@ -744,10 +729,16 @@ function start(
     on("retry", () => start(l, day, target, free, target ? seed : undefined));
     on("exit", home);
   }
-  on("home", () => pause());
+  $("#home").title = "End ride and return to main menu";
+  $("#home").setAttribute("aria-label", "Home");
+  $("#pause").title = "Pause (P / Esc)";
+  $("#pause").setAttribute("aria-label", "Pause");
+  on("home", () => {
+    persist();
+    home();
+  });
   on("help", () => pause(true));
   on("pause", () => pause());
-  on("go", toggle);
   on("sound", sound);
   let manualLights: boolean | undefined;
   function lightsOn() {
@@ -864,11 +855,10 @@ function start(
     $("#dayClock time").textContent = timeText(save.seconds);
     const goal = targetFor(save.dayNumber);
     if (free) {
+      $("#cashBalance").textContent = rupees(save.cash);
+      $("#earnedToday").textContent = rupees(save.fares);
       $("#targetText").textContent =
-        (save.fares >= goal ? "✓ " : "Target ") +
-        rupees(save.fares) +
-        " / " +
-        rupees(goal);
+        " / " + rupees(goal) + (save.fares >= goal ? " ✓" : "");
       $("#targetFill").style.width =
         Math.min(100, (save.fares / goal) * 100) + "%";
     } else
@@ -941,33 +931,12 @@ function start(
       (customer?.state === 1
         ? Math.round(customer.fare - payment(customer).deduction)
         : 0);
-    const km = car.distance * 0.05;
     const ahead = approach(car),
       light = ahead ? signal(ahead, elapsed) : null;
     const crossing = crossingAhead(car, people, Math.max(6, car.speed * 1.2));
     const warnings = coaching(car, crossing, ahead, elapsed);
     const headingX = Math.cos(car.yaw),
       headingZ = Math.sin(car.yaw);
-    const passing = bots.find((v) => {
-      const u = v.x - car.x,
-        w = v.z - car.z,
-        along = u * headingX + w * headingZ,
-        side = w * headingX - u * headingZ;
-      return (
-        along < 0.4 &&
-        along > -5.5 &&
-        Math.abs(side) > 0.6 &&
-        Math.abs(side) < 2.55 &&
-        Math.cos(v.yaw - car.yaw) > 0.8 &&
-        v.velocity > Math.max(2, car.speed + 0.45)
-      );
-    });
-    if (passing && !warnings.length)
-      warnings.push(
-        (passing.z - car.z) * headingX - (passing.x - car.x) * headingZ > 0
-          ? "Passing on right →"
-          : "← Passing on left",
-      );
     const limitKph = speedLimit(car),
       zone = zoneAt(car.x, car.z);
     $("#speedGauge").classList.toggle(
@@ -1056,21 +1025,33 @@ function start(
       $("#fuel b").textContent = pct + "%";
       $("#fuel").classList.toggle("low", pct <= 20);
     }
-    if (!fuel.litres) warnings.unshift("Out of petrol");
-    else if (pct <= 20 && !atStation)
-      warnings.push("Low petrol · M for stations");
+    // Keep the gauge highlighted, but announce low fuel once per tank threshold.
+    const low = pct <= 20 && fuel.litres > 0;
+    if (low && !fuelWasLow) lowFuelUntil = elapsed + 3;
+    fuelWasLow = low;
     const alerts = $("#alerts");
-    const content =
-      (ticketUntil > elapsed
-        ? '<strong class="fine">' + ticket + "</strong>"
-        : "") +
-      [...new Set([warningEnd > elapsed ? warning : "", ...warnings])]
-        .filter(Boolean)
-        .map((msg) => "<strong>" + msg + "</strong>")
-        .join("");
-    if (alerts.innerHTML !== content) {
-      alerts.innerHTML = content;
-      alerts.hidden = !content;
+    const fine = ticketUntil > elapsed;
+    const messageText = fine
+      ? ticket
+      : (warningEnd > elapsed ? warning : "") ||
+        warnings[0] ||
+        (!fuel.litres
+          ? "Out of petrol"
+          : low && !atStation && lowFuelUntil > elapsed
+            ? "Low petrol · M for stations"
+            : "");
+    if (
+      alerts.textContent !== messageText ||
+      !!alerts.querySelector(".fine") !== fine
+    ) {
+      alerts.replaceChildren();
+      if (messageText) {
+        const item = document.createElement("strong");
+        if (fine) item.className = "fine";
+        item.textContent = messageText;
+        alerts.append(item);
+      }
+      alerts.hidden = !messageText;
     }
     const speed = Math.min(70, Math.abs(car.speed) * 6);
     $("#speedGauge").textContent = String(Math.round(speed));
@@ -1097,21 +1078,6 @@ function start(
       $("#autoHealth").dataset.level =
         health <= 25 ? "critical" : health <= 50 ? "low" : "healthy";
     }
-    $(".stats").textContent =
-      Math.round(Math.abs(car.speed) * 6) +
-      " km/h" +
-      (car.gear ? " BOOST " + car.gear : "") +
-      " · " +
-      km.toFixed(2) +
-      " km · " +
-      bots.length +
-      " drivers" +
-      (rules.fines ? " · Fines ₹" + rules.fines : "") +
-      (free
-        ? " · Cash " + rupees(save.cash) + " · " + rideCount(save.rides)
-        : "") +
-      " · Petrol ₹" +
-      Math.round(fuel.paid);
     if (!wait && elapsed >= alertUntil)
       $("#note").textContent =
         (target ? "Beat " + target + " points! " : "") +
@@ -1128,11 +1094,6 @@ function start(
       if (cue)
         $("#note").textContent =
           cue + " · " + (active()?.state ? "Drop-off" : "Pickup");
-    }
-    if (!car.tipped && Math.abs(car.roll) > 0.13) {
-      $("#note").textContent =
-        (car.roll > 0 ? "Right" : "Left") +
-        " wheel lifting! Straighten out or brake.";
     }
     const passenger = active();
     if (passenger && !passenger.state && !wait && elapsed >= alertUntil) {
@@ -1171,7 +1132,6 @@ function start(
       $("#note").textContent =
         transfer.rider.name +
         (transfer.exit ? " is getting out." : " is taking a seat.");
-    $("#go").textContent = view !== "follow" ? "Drive" : "Ⅱ Pause";
   }
   function arrive(node: number) {
     at = node;
@@ -1355,7 +1315,7 @@ function start(
         dancing = true;
         switchView("follow");
         message = "Tap the drum on each beat!";
-        $("#go").before(drum);
+        $("#pad").after(drum);
       });
     refresh();
   }
@@ -1539,15 +1499,7 @@ function start(
       const t = elapsed - left + step;
       people = pedestrians(t);
       animateHits(people, step);
-      let nudged = false;
-      const directed = trafficStep(bots, step, block, car, t, people, () => {
-        nudged = true;
-      });
-      if (nudged && !wait)
-        warn("Traffic police moving a vehicle aside · Keep clear", 2.6);
-      else if (directed && !wait) {
-        warn("Traffic police directing drivers · Leave space", 2.6);
-      }
+      trafficStep(bots, step, block, car, t, people);
       if (wait) continue;
       const before = { ...car };
       if (!fuel.litres) car.speed = 0;
@@ -1620,9 +1572,8 @@ function start(
         ticketUntil = elapsed + 1.8;
         beep(215, 0.18, 115);
       }
-      if (hit === "yield") {
-        warn("Pedestrians crossing. Wait for a gap.", 0.7);
-      }
+      if (hit === "yield" && elapsed >= warningEnd)
+        warn("Pedestrian ahead · Brake and yield", 0.7);
       if (hit === "crash" || hit === "pedestrian") {
         const rider = active();
         const deduct = rider && rider.impacts < 50;

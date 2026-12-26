@@ -34,7 +34,13 @@ export default async function ride(p) {
   await approach();
   await run(4);
   assert.ok(await p.isVisible("#findRide"));
-  assert.match(await p.innerText(".stats"), /1 ride\b/);
+  const profile = await p.evaluate(() =>
+    JSON.parse(localStorage.getItem("amm1")),
+  );
+  assert.equal(profile.rides, 1);
+  assert.ok(profile.fares > 0);
+  assert.equal(await price("#cashBalance"), profile.cash);
+  assert.equal(await price("#earnedToday"), profile.fares);
   assert.ok(!(await p.isVisible("#p0")));
   await p.keyboard.press("p");
   await p.click("#retry");
@@ -50,10 +56,10 @@ export default async function ride(p) {
   });
   assert.equal(await p.innerText("#autoHealth b"), "97%");
   await run(0.6);
-  const stopped = await p.innerText(".stats");
-  assert.match(stopped, /^0 km\/h/);
+  const stopped = await p.evaluate(() => window.sim.car.distance);
+  assert.equal(await p.innerText("#speedGauge"), "0");
   await run(0.6);
-  assert.equal(await p.innerText(".stats"), stopped);
+  assert.equal(await p.evaluate(() => window.sim.car.distance), stopped);
   await p.keyboard.up("s");
   for (let i = 2; i <= 34; i++) {
     await p.keyboard.down("w");
