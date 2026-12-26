@@ -24,6 +24,16 @@ type Plan = {
   returnLane: number;
 };
 const plans = new WeakMap<Bot, Plan>();
+// Allow room for the widest turn (4.4) and a small safety margin.
+export const ENTRY_DISTANCE = 4.6;
+export function crossingConflict(car: Bot, other: Bot) {
+  const alignment = Math.cos(car.yaw - other.yaw);
+  if (alignment > 0.8) return false;
+  // Opposite through lanes can share the crossing unless either driver turns.
+  return (
+    alignment > -0.95 || !!plans.get(car)?.turn || !!plans.get(other)?.turn
+  );
+}
 export function resetPlan(car: Bot) {
   plans.delete(car);
 }
@@ -101,6 +111,7 @@ export function predict(
   // Count time in the new lane only once the merge has finished.
   if (Math.abs(lateral - p.side * LANE) < 0.1) p.delay -= dt;
   const order = car.guidance;
+  let stopAtEntry = Infinity;
   let hold = false,
     rear = Infinity,
     front = Infinity;
@@ -132,16 +143,27 @@ export function predict(
         else front = Math.min(front, along);
       }
     } else if (i >= 0 && cars[i].guidance) {
-      // Hold following and conflicting approaches, never stop the car blocking the exit.
       const officer = cars[i].guidance!;
-      const behind = rx * Math.cos(officer.yaw) + rz * Math.sin(officer.yaw);
-      if (
-        d > 0 &&
-        d < 6 &&
-        Math.abs(side) < 4 &&
-        (behind > 0 || Math.abs(Math.sin(o.yaw - car.yaw)) > 0.65)
-      )
-        hold = true;
+      const u = junctionX(officer.x),
+        v = junctionZ(officer.z);
+      if (Math.max(Math.abs(officer.x - u), Math.abs(officer.z - v)) < 6) {
+        // Keep approaches behind the turn radius. Anyone inside must be
+        // allowed to finish crossing, including the driver blocking the exit.
+        const distance = (u - car.x) * dx + (v - car.z) * dz;
+        if (
+          !p.curve &&
+          distance >= ENTRY_DISTANCE &&
+          distance < 12 &&
+          Math.abs((u - car.x) * dz - (v - car.z) * dx) < HALF_ROAD
+        ) {
+          stopAtEntry = Math.min(stopAtEntry, distance - ENTRY_DISTANCE);
+          goal = Math.min(goal, Math.max(0, (distance - 5) * 1.8));
+          if (distance < 5.1) hold = true;
+        }
+      } else {
+        const behind = rx * Math.cos(officer.yaw) + rz * Math.sin(officer.yaw);
+        if (d > 0 && d < 6 && Math.abs(side) < 4 && behind > 0) hold = true;
+      }
     }
     const target = side + lateral;
     const merging = Math.abs(lateral - p.side * LANE) > 0.15;
@@ -169,7 +191,7 @@ export function predict(
       if (Math.abs(d) < margin) clear = false;
     }
   }
-  const light = order ? approach(car) : undefined;
+  const light = order || live || people ? approach(car) : undefined;
   const stopForLight = light && signal(light, t).color !== "green";
   if (order && order.back > 0) {
     const unsafe =
@@ -299,14 +321,17 @@ export function predict(
       goal,
       Math.max(0, (gap - (rush ? 1.5 : 1.88)) * (rush ? 1.6 : 1.13)),
     );
-  if (people) {
-    const l = approach(car);
-    if (l && signal(l, t).color !== "green") {
-      const dist = (l.x - car.x) * l.dx + (l.z - car.z) * l.dz;
-      if (dist >= 0) goal = Math.min(goal, Math.max(0, (dist - 0.84) * 1.8));
+  if (light && stopForLight) {
+    const dist = (light.x - car.x) * light.dx + (light.z - car.z) * light.dz;
+    if (dist >= 0) {
+      const room = Math.max(0, dist - 0.84);
+      // Start braking early enough for rush drivers and keep the nose
+      // behind the stop line even if the light changes at close range.
+      goal = Math.min(goal, room * 1.8, Math.sqrt(2 * 6 * room));
+      stopAtEntry = Math.min(stopAtEntry, room < 0.08 ? 0 : room);
     }
-    if (crossingAhead(car, people, 2.5)) goal = 0;
   }
+  if (people && crossingAhead(car, people, 2.5)) goal = 0;
   if (hold) goal = 0;
   if (order) goal = Math.min(goal, 3.2);
   const acc = goal < car.velocity ? 7 : rush ? 4.9 : 2.3;
@@ -314,6 +339,10 @@ export function predict(
   car.velocity +=
     Math.sign(goal - car.velocity) *
     Math.min(acc * dt, Math.abs(goal - car.velocity));
+  if (car.velocity * dt >= stopAtEntry) {
+    car.braking = true;
+    car.velocity = 0;
+  }
   const step = car.velocity * dt;
   const tangent = turn < 0 ? 3.5 : 4.4;
   if (turn && ahead <= tangent && p.curve === 0) {

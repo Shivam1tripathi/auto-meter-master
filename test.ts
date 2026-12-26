@@ -628,6 +628,47 @@ for (let t = 0; t < CYCLE; t += 0.25) {
   assert(a.seconds >= 1 && signal(l, t + CYCLE).color === a.color);
   if (a.seconds > 1) assert(signal(l, t + 1).seconds === a.seconds - 1);
 }
+// Both lanes must see the same signal, including from the reverse directions.
+for (let i = 0; i < lights.length; i += 4) {
+  for (let j = 0; j < 4; j++) {
+    const face = lights[i + j],
+      opposite = lights[i + ((j + 2) % 4)];
+    for (let t = 0; t < CYCLE; t += 0.5) {
+      const a = signal(face, t),
+        b = signal(opposite, t);
+      assert(a.color === b.color && a.seconds === b.seconds);
+      assert(
+        a.color === "red" ||
+          signal(lights[i + ((j + 1) % 4)], t).color === "red",
+      );
+    }
+    for (const lane of [0.5 * LANE, 1.5 * LANE]) {
+      const { dx, dz } = face;
+      const pos = {
+        x: face.x - dx * 6 + dz * lane,
+        z: face.z - dz * 6 - dx * lane,
+        yaw: Math.atan2(dz, dx),
+      };
+      assert(approach(pos) === face);
+      if (i !== 0) continue;
+      const cars = fleet(1, 0).slice(0, 1),
+        bot = cars[0];
+      Object.assign(bot, pos, { velocity: 10, speed: 10, rush: true, stun: 0 });
+      const observer = { x: face.x + 50, z: face.z + 50, yaw: 0 };
+      const distance = () => (face.x - bot.x) * dx + (face.z - bot.z) * dz;
+      const green = (dx ? 8 : 22) - face.offset;
+      for (let frame = -150; frame < 0; frame++) {
+        trafficStep(cars, 1 / 60, -1, observer, green + frame / 60, []);
+        assert(distance() >= 0.83);
+      }
+      assert(bot.velocity === 0);
+      for (let frame = 0; frame < 150; frame++)
+        trafficStep(cars, 1 / 60, -1, observer, green + frame / 60, []);
+      assert(distance() < 0);
+    }
+  }
+}
+console.log("Passed four-way signals, countdowns and stops in both lanes");
 // A faster driver behind a slower one must pass, clear the vehicle and merge back.
 // Give the full passing manoeuvre a straight of at least 110 units before the next red light.
 configureCity(7);
@@ -702,6 +743,57 @@ console.log(
     trafficStep(solo, 1 / 60, -1, parked, j / 60, []);
     assert(Math.abs(v.z - lane) < 0.01);
   }
+}
+// An officer must let the vehicle inside the box leave first, then release
+// the instructed lane while even a rushing third driver waits outside.
+{
+  const player = driver().car;
+  const [lead, exiting, rushing] = fleet(1, 0).slice(0, 3);
+  const x = X(8),
+    z = Z(8);
+  Object.assign(lead, {
+    x: x - 4.65,
+    z: z - 0.8,
+    yaw: 0,
+    velocity: 0,
+    stun: 0,
+    guidance: {
+      x: x - 4.65,
+      z: z - 0.8,
+      yaw: 0,
+      until: 5,
+      back: 0,
+      merged: false,
+    },
+  });
+  Object.assign(exiting, {
+    x: x + 0.8,
+    z: z - 2,
+    yaw: Math.PI / 2,
+    velocity: 0,
+    stun: 0,
+  });
+  Object.assign(rushing, {
+    x: x - 2.4,
+    z: z + 6,
+    yaw: -Math.PI / 2,
+    velocity: 8,
+    rush: true,
+    stun: 0,
+  });
+  const line = [lead, exiting, rushing];
+  for (let i = 1; i <= 290; i++) {
+    trafficStep(line, 1 / 60, -1, player, i / 60, []);
+    assert(rushing.z >= z + 4.59);
+    if (i === 90) assert(exiting.z > z);
+  }
+  assert(
+    exiting.z > z + 5 &&
+      Math.hypot(lead.x - (x - 4.65), lead.z - (z - 0.8)) > 2,
+  );
+  for (let i = 291; i <= 660; i++)
+    trafficStep(line, 1 / 60, -1, player, i / 60, []);
+  assert(rushing.z < z + 4);
 }
 // A jam must clear through continuous driving, not a change of spawn point.
 {

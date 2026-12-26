@@ -14,7 +14,7 @@ import {
   signal,
   violations,
 } from "./rules";
-import { resetPlan } from "./commute";
+import { ENTRY_DISTANCE, resetPlan } from "./commute";
 
 // At most 30% of one lane per order, even when the driver stays stuck.
 export const POLICE_NUDGE = 0.48;
@@ -173,6 +173,13 @@ export function manageFlow(
     resetPlan(car);
     return true;
   }
+  // Give drivers already in the junction first chance to leave.
+  const inside = (car: Bot) =>
+    Math.max(
+      Math.abs(car.x - junctionX(car.x)),
+      Math.abs(car.z - junctionZ(car.z)),
+    ) < ENTRY_DISTANCE;
+  stalled.sort((a, b) => Number(inside(b)) - Number(inside(a)));
   // Give one driver at a time room to reverse and merge. Leave wrecks in place.
   for (const car of stalled) {
     if (priority.some((o) => Math.hypot(o.x - car.x, o.z - car.z) < 10))
@@ -199,7 +206,7 @@ export function manageFlow(
       z: car.z,
       yaw: car.yaw,
       until: time + 5,
-      back: 1.35,
+      back: inside(car) ? 0 : 1.35,
       merged: false,
     };
     car.velocity = 0;

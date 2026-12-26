@@ -25,7 +25,13 @@ import {
 import { crossings, refreshSignals, violations, type Walker } from "./rules";
 import { markPanel, type Bodywork } from "./bodywork";
 import { manageFlow, resetPatrol, POLICE_NUDGE } from "./flow";
-import { predict, advance, resetPlan } from "./commute";
+import {
+  predict,
+  advance,
+  resetPlan,
+  crossingConflict,
+  ENTRY_DISTANCE,
+} from "./commute";
 import { ends, roads } from "./game";
 export const X = (i: number) => ((i % 4) - 1.5 + nodeCenter(i)) * BLOCK,
   Z = (i: number) => (((i % 12) >> 2) - 1 + nodeRow(i)) * BLOCK;
@@ -447,22 +453,23 @@ export function trafficStep(
       if (car.guidance) car.guidance.back = 0;
       continue;
     }
-    // A driver already inside a crossing has priority.
+    // Reserve the crossing before turns begin, so cars cannot lock bumpers mid-turn.
     const u = junctionX(next.x),
       v = junctionZ(next.z);
     const range = (o: Vehicle) =>
       Math.max(Math.abs(o.x - u), Math.abs(o.z - v));
     if (
-      range(next) < HALF_ROAD + 0.15 &&
-      range(car) >= HALF_ROAD + 0.15 &&
+      range(next) < ENTRY_DISTANCE &&
+      range(car) >= ENTRY_DISTANCE &&
       local.some(
         (o) =>
-          o !== car &&
-          range(o) < HALF_ROAD + 0.15 &&
-          Math.abs(Math.sin(o.yaw - next.yaw)) > 0.5,
+          o !== car && range(o) < ENTRY_DISTANCE && crossingConflict(car, o),
       )
-    )
+    ) {
+      car.velocity = 0;
+      car.braking = true;
       continue;
+    }
 
     if (blocked(block, next.x, next.z)) {
       car.braking = true;
@@ -473,8 +480,11 @@ export function trafficStep(
       Math.abs(next.x - player.x) < 3 && Math.abs(next.z - player.z) < 3
         ? clearance(next, player)
         : Infinity;
-    if (gap < (car.kind === 1 ? 0.52 : 0.8) && gap < clearance(car, player))
+    if (gap < (car.kind === 1 ? 0.52 : 0.8) && gap < clearance(car, player)) {
+      car.velocity = 0;
+      car.braking = true;
       continue;
+    }
     if (
       local.some((other) => {
         if (
@@ -489,8 +499,11 @@ export function trafficStep(
           d < clearance(car, other)
         );
       })
-    )
+    ) {
+      car.velocity = 0;
+      car.braking = true;
       continue;
+    }
     // Tickets accrue without freezing a moving vehicle mid-manoeuvre.
     car.police.check(car, { ...next, speed: car.velocity }, time, dt, false);
     if (next.nudge && car.guidance?.assist) {
