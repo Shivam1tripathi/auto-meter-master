@@ -1,0 +1,280 @@
+#booking {
+  margin: auto;
+  width: min(884px, 96vw);
+  max-height: 94dvh;
+  padding: 20px;
+  background: #0d1d32;
+  color: white;
+  font:
+    16px/1.35 "Segoe UI",
+    sans-serif;
+  text-align: left;
+  border: 1px solid #ffffff32;
+  border-radius: 26px;
+  box-shadow: 0 25px 85px #020b18a6;
+}
+#booking::backdrop {
+  background: #010e20a1;
+  backdrop-filter: blur(5px);
+}
+#booking :is(.ticketHead, .actions, .amount, .person, .tabs) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#booking .ticketHead {
+  margin: 0 5px 18px;
+  font-size: 22px;
+}
+#booking .tabs {
+  padding: 4px;
+  background: #071324;
+  border-radius: 13px;
+  font-size: 14px;
+}
+#booking button {
+  background: #20334a;
+  border: 0;
+  color: #ccd6e2;
+  padding: 12px 20px;
+  font: 700 16px "Segoe UI";
+  border-radius: 12px;
+  box-shadow: none;
+}
+#booking button:hover {
+  filter: brightness(1.22);
+}
+#booking #switchLocal {
+  background: transparent;
+  font-size: 14px;
+  padding: 7px 15px;
+}
+#booking .tabs b {
+  background: #253d57;
+  border-radius: 9px;
+  padding: 8px 24px;
+  color: #ffd151;
+}
+#booking #dismissTrip {
+  padding: 0;
+  width: 36px;
+  height: 36px;
+  font-size: 24px;
+  border-radius: 50%;
+}
+#booking article {
+  display: grid;
+  grid-template-columns: 51% 49%;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #182c44;
+}
+#booking .destination {
+  position: relative;
+  overflow: hidden;
+  background: #101d32;
+}
+#booking .destination > svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  top: 0;
+  left: 0;
+}
+#booking .details {
+  padding: 21px 24px;
+}
+#booking small {
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  color: #78ebce;
+  font-weight: 800;
+}
+#booking h2 {
+  font: 750 clamp(21px, 2.55vw, 30px) "Segoe UI";
+  letter-spacing: -1px;
+  margin: 5px 0;
+  color: white;
+}
+#booking em {
+  color: #ffca42;
+  font-style: normal;
+}
+#booking .secondary {
+  font-size: 14px;
+  color: #bbcbdd;
+}
+#booking .person {
+  justify-content: start;
+  margin: 15px 0;
+  padding: 13px 0;
+  border-block: 1px solid #ffffff1a;
+}
+#booking .person b,
+#expiry {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  font-weight: 800;
+}
+#booking .person b {
+  background: #ffcc61;
+  color: #2b2030;
+}
+#booking .amount {
+  color: #c0cfe1;
+  margin: 8px 0;
+  font-size: 15px;
+}
+#booking .amount b {
+  color: white;
+}
+#booking .total {
+  border-top: 1px dashed #516073;
+  margin-top: 14px;
+  padding-top: 10px;
+  font-weight: 700;
+  color: white;
+}
+#booking .total b {
+  color: #68efc2;
+  font-size: 25px;
+}
+#booking .caption {
+  position: absolute;
+  bottom: 0;
+  padding: 38px 22px 16px;
+  background: linear-gradient(transparent, #0c1931);
+  width: 100%;
+  font-size: 13px;
+}
+#booking .caption strong {
+  font-size: 40px;
+  display: block;
+  line-height: 1.2;
+}
+#booking .caption small {
+  color: #ffdc94;
+  letter-spacing: 3px;
+}
+#booking .reward {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  background: #172036e6;
+  border-radius: 30px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffda71;
+}
+#booking .actions {
+  margin: 20px 2px 0;
+}
+#booking .range {
+  flex: 1;
+}
+#booking #acceptTrip {
+  background: linear-gradient(#ffdf6b, #ffbc18);
+  color: #101a2d;
+  box-shadow: 0 3px #ad6813;
+}
+#booking #rejectTrip {
+  color: #ffaba7;
+  background: #452732;
+}
+#expiry {
+  background:
+    radial-gradient(closest-side, #0d1d32 84%, transparent 88%),
+    conic-gradient(#ffcd4c var(--left, 100%), #3c4a59 0);
+  font-size: 14px;
+}
+#ride[data-weather="Rain"] #board:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    105deg,
+    transparent 0 20px,
+    #b1d9ff45 21px,
+    transparent 22px 61px
+  );
+  mask-image: repeating-linear-gradient(
+    65deg,
+    #000 0 23px,
+    transparent 24px 131px
+  );
+  animation: showers 0.36s linear infinite;
+}
+@keyframes showers {
+  to {
+    background-position: -63px 0;
+    mask-position: 0 310px;
+  }
+}
+@media (max-width: 740px), (max-height: 510px) {
+  #booking {
+    padding: 12px;
+  }
+  #booking article {
+    grid-template-columns: 1fr;
+  }
+  #booking .destination {
+    height: 116px;
+  }
+  #booking .destination > svg {
+    width: 50%;
+    left: 50%;
+  }
+  #booking .caption {
+    padding: 10px;
+    background: none;
+  }
+  #booking .caption strong {
+    font-size: 24px;
+  }
+  #booking .reward {
+    top: 6px;
+    left: 6px;
+    font-size: 11px;
+    padding: 4px;
+  }
+  #booking .actions {
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 10px;
+  }
+  #booking .range {
+    min-width: 70%;
+  }
+  #booking .details {
+    padding: 10px;
+  }
+  #booking .ticketHead {
+    margin: 0 0 10px;
+    font-size: 16px;
+  }
+  #booking button {
+    font-size: 14px;
+    padding: 9px;
+  }
+  #booking .person {
+    padding: 7px 0;
+    margin: 7px 0;
+  }
+  #booking .tabs b {
+    padding: 6px;
+  }
+  #booking .amount {
+    margin: 5px 0;
+  }
+  #booking #acceptTrip {
+    flex: 1;
+  }
+}

@@ -1,0 +1,346 @@
+import {
+  cities,
+  highway,
+  BLOCK,
+  LANE,
+  HALF_ROAD,
+  junctionX,
+  junctionZ,
+} from "./road";
+import type { Bot, Vehicle } from "./driving";
+import { approach, signal, crossingAhead, type Walker } from "./rules";
+
+type Plan = {
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+  turn: number;
+  side: number;
+  delay: number;
+  seed: number;
+  curve: number;
+  entry: number;
+  returnLane: number;
+};
+const plans = new WeakMap<Bot, Plan>();
+export function resetPlan(car: Bot) {
+  plans.delete(car);
+}
+function choose(p: Plan) {
+  const choices = [0, 0, -1, 1].filter((turn) => {
+    const dx = turn ? -turn * p.dz : p.dx,
+      dz = turn ? turn * p.dx : p.dz;
+    const x = p.x + dx * BLOCK,
+      z = p.z + dz * BLOCK;
+    const connector = highway(x, z);
+    if (BLOCK >= 84 && connector)
+      return connector.vertical
+        ? x === -BLOCK / 2 && dz !== 0
+        : z === BLOCK && dx !== 0;
+    return cities.some(
+      (c, i) =>
+        (!i || BLOCK >= 84) &&
+        Math.abs(x - c.center * BLOCK) <= 2.5 * BLOCK &&
+        Math.abs(z - c.row * BLOCK) <= 2 * BLOCK,
+    );
+  });
+  p.seed = (Math.imul(p.seed, 1664525) + 1013904223) >>> 0;
+  p.turn = choices[Math.floor((p.seed / 4294967296) * choices.length)];
+}
+function start(car: Bot) {
+  const dx = Math.round(Math.cos(car.yaw)),
+    dz = dx ? 0 : Math.sign(Math.sin(car.yaw));
+  let x = junctionX(car.x),
+    z = junctionZ(car.z);
+  if ((x - car.x) * dx + (z - car.z) * dz < 5) {
+    x += dx * BLOCK;
+    z += dz * BLOCK;
+  }
+  const lateral = (car.x - x) * dz - (car.z - z) * dx;
+  const p = {
+    x,
+    z,
+    dx,
+    dz,
+    side: lateral > LANE ? 1.5 : 0.5,
+    turn: 0,
+    seed: car.id * 9713 + 101,
+    delay: 0.25 + (car.id % 4) * 0.31,
+    curve: 0,
+    entry: 0,
+    returnLane: 0,
+  };
+  choose(p);
+  plans.set(car, p);
+  return p;
+}
+// Traffic uses the same left-hand lanes as the player. Predict gaps ahead and behind before merging.
+export function predict(
+  car: Bot,
+  dt: number,
+  cars: Bot[],
+  player: Vehicle,
+  t: number,
+  people?: Walker[],
+) {
+  const p = plans.get(car) ?? start(car);
+  const { dx, dz, x, z, turn } = p;
+  const ahead = (x - car.x) * dx + (z - car.z) * dz;
+  const lateral = (car.x - x) * dz - (car.z - z) * dx;
+  const live = BLOCK >= 84;
+  const burst = Math.sin(t * 0.65 + car.id * 1.73);
+  const rush = car.rush && burst > (live ? -0.48 : 0.02);
+  const cruise =
+    live && car.rush
+      ? rush
+        ? 7.6 + 1.9 * burst + (car.id % 3) * 0.35
+        : 4.6 + car.speed * 0.32
+      : car.speed * (rush ? 1.85 : 1 + 0.085 * Math.sin(t * 0.85 + car.id));
+  let goal = cruise * (1 - car.damage * 0.002);
+  // Count time in the new lane only once the merge has finished.
+  if (Math.abs(lateral - p.side * LANE) < 0.1) p.delay -= dt;
+  const order = car.guidance;
+  let hold = false,
+    rear = Infinity,
+    front = Infinity;
+  const facingX = Math.cos(car.yaw),
+    facingZ = Math.sin(car.yaw);
+  let adjacentGap = Infinity;
+  let leaderSpeed = Infinity;
+  let gap = Infinity,
+    clear = true;
+  const otherLane = (2 - p.side) * LANE;
+  for (let i = -1; i < cars.length; i++) {
+    const o = i < 0 ? player : cars[i];
+    if (o === car) continue;
+    const rx = o.x - car.x,
+      rz = o.z - car.z;
+    if (Math.abs(rx) > 13 || Math.abs(rz) > 13) continue;
+    const d = rx * dx + rz * dz,
+      side = rx * dz - rz * dx;
+    const velocity =
+      ("velocity" in o
+        ? Number(o.velocity)
+        : Number((o as Vehicle & { speed?: number }).speed ?? 0)) *
+      (Math.cos(o.yaw) * dx + Math.sin(o.yaw) * dz);
+    if (order) {
+      const along = rx * facingX + rz * facingZ;
+      if (Math.abs(rx * facingZ - rz * facingX) < 1.02) {
+        if (along < 0)
+          rear = Math.min(rear, -along - Math.max(0, velocity) * 0.65);
+        else front = Math.min(front, along);
+      }
+    } else if (i >= 0 && cars[i].guidance) {
+      // Hold following and conflicting approaches, never stop the car blocking the exit.
+      const officer = cars[i].guidance!;
+      const behind = rx * Math.cos(officer.yaw) + rz * Math.sin(officer.yaw);
+      if (
+        d > 0 &&
+        d < 6 &&
+        Math.abs(side) < 4 &&
+        (behind > 0 || Math.abs(Math.sin(o.yaw - car.yaw)) > 0.65)
+      )
+        hold = true;
+    }
+    const target = side + lateral;
+    const merging = Math.abs(lateral - p.side * LANE) > 0.15;
+    if (
+      d > 0 &&
+      d < gap &&
+      (Math.abs(side) < 0.83 ||
+        (merging && Math.abs(target - p.side * LANE) < 0.85))
+    ) {
+      gap = d;
+      leaderSpeed = velocity;
+    }
+    const plan = i >= 0 ? plans.get(cars[i]) : undefined;
+    const reserved =
+      plan &&
+      plan.dx === dx &&
+      plan.dz === dz &&
+      plan.side * LANE === otherLane;
+    if (Math.abs(target - otherLane) < 0.96 || reserved) {
+      if (d > 0) adjacentGap = Math.min(adjacentGap, d);
+      const closing =
+        d >= 0 ? car.velocity - velocity : velocity - car.velocity;
+      const margin =
+        (rush ? 2.05 : 2.85) + Math.max(0, closing) * (rush ? 0.63 : 0.93);
+      if (Math.abs(d) < margin) clear = false;
+    }
+  }
+  const light = order ? approach(car) : undefined;
+  const stopForLight = light && signal(light, t).color !== "green";
+  if (order && order.back > 0) {
+    const unsafe =
+      rear < 1.7 ||
+      people?.some((w) => {
+        const rx = w.x - car.x,
+          rz = w.z - car.z;
+        return (
+          Math.abs(rx * facingZ - rz * facingX) < 1.1 &&
+          Math.abs(rx * facingX + rz * facingZ) < 2.6
+        );
+      });
+    if (
+      unsafe ||
+      stopForLight ||
+      ahead > BLOCK - 1.6 ||
+      (!p.curve && front > 3.3 && gap > 3.3)
+    ) {
+      order.back = 0;
+      car.velocity = 0;
+    } else {
+      const tangent = turn < 0 ? 3.5 : 4.4,
+        radius = tangent + turn * p.entry;
+      const distance = Math.min(
+        order.back,
+        dt * Math.min(1.05, Math.max(0, -car.velocity) + dt * 2),
+        p.curve ? p.curve * radius : Infinity,
+      );
+      const angle = p.curve ? Math.max(0, p.curve - distance / radius) : 0;
+      const yaw = p.curve
+        ? Math.atan2(dz, dx) + turn * angle
+        : Math.atan2(dz, dx);
+      car.velocity = -distance / dt;
+      car.braking = false;
+      car.indicator = 0;
+      return {
+        x: car.x - Math.cos(yaw) * distance,
+        z: car.z - Math.sin(yaw) * distance,
+        yaw,
+        angle,
+        step: distance,
+      };
+    }
+  }
+  if (order && car.velocity < 0) car.velocity = 0;
+  if (
+    order &&
+    !order.merged &&
+    !stopForLight &&
+    !p.curve &&
+    ahead > 5 &&
+    ahead < BLOCK - 3 &&
+    clear &&
+    adjacentGap > 4 &&
+    gap < 6
+  ) {
+    p.side = 2 - p.side;
+    p.returnLane = 0;
+    p.delay = 7;
+    order.merged = true;
+  }
+  const roadSection =
+    ahead > (rush ? 13 : 15) && ahead < BLOCK - (rush ? 6 : 8);
+  const setupTurn = live && turn !== 0 && ahead < 36;
+  const desiredLane = turn < 0 ? 1.5 : 0.5;
+  const overtake =
+    gap < (rush ? 12 : 9) &&
+    leaderSpeed < goal - (rush ? 0.65 : 1) &&
+    adjacentGap > gap + 1.5;
+  const returnAfterPass = p.returnLane !== 0 && adjacentGap > 10;
+  const change = setupTurn
+    ? p.side !== desiredLane
+    : overtake || returnAfterPass;
+  if (
+    !order &&
+    !hold &&
+    roadSection &&
+    clear &&
+    change &&
+    p.delay <= 0 &&
+    Math.abs(lateral - p.side * LANE) < 0.1
+  ) {
+    p.returnLane = setupTurn || p.returnLane ? 0 : p.side;
+    p.side = 2 - p.side;
+    p.delay = (car.rush ? 5 : 6) + ((car.id * 17) % 7) * 0.25;
+  }
+  const shift = p.side * LANE - lateral;
+  car.indicator =
+    ahead < 11 && turn ? turn : Math.abs(shift) > 0.12 ? -Math.sign(shift) : 0;
+  if (turn && ahead < 9)
+    goal = Math.min(goal, 2.3 + Math.max(0, ahead - 4) * 0.54);
+  if (gap < 9 && p.curve === 0)
+    goal = Math.min(
+      goal,
+      Math.max(0, (gap - (rush ? 1.5 : 1.88)) * (rush ? 1.6 : 1.13)),
+    );
+  if (people) {
+    const l = approach(car);
+    if (l && signal(l, t).color !== "green") {
+      const dist = (l.x - car.x) * l.dx + (l.z - car.z) * l.dz;
+      if (dist >= 0) goal = Math.min(goal, Math.max(0, (dist - 0.84) * 1.8));
+    }
+    if (crossingAhead(car, people, 2.5)) goal = 0;
+  }
+  if (hold) goal = 0;
+  if (order) goal = Math.min(goal, 3.2);
+  const acc = goal < car.velocity ? 7 : rush ? 4.9 : 2.3;
+  car.braking = goal < car.velocity - 0.35;
+  car.velocity +=
+    Math.sign(goal - car.velocity) *
+    Math.min(acc * dt, Math.abs(goal - car.velocity));
+  const step = car.velocity * dt;
+  const tangent = turn < 0 ? 3.5 : 4.4;
+  if (turn && ahead <= tangent && p.curve === 0) {
+    p.curve = 0.00001;
+    p.entry = lateral;
+  }
+  if (p.curve > 0) {
+    // Tangent quarter circle, with a wider arc when crossing oncoming lanes.
+    const radius = tangent + turn * p.entry;
+    const angle = Math.min(Math.PI / 2, p.curve + step / radius),
+      s = Math.sin(angle),
+      c = Math.cos(angle);
+    const forward = -tangent + radius * s,
+      left = p.entry - turn * radius * (1 - c);
+    return {
+      x: x + forward * dx + left * dz,
+      z: z + forward * dz - left * dx,
+      yaw: Math.atan2(dz, dx) + turn * angle,
+      angle,
+      step,
+    };
+  }
+  const slide =
+    Math.min(
+      Math.abs(shift) * dt * (rush ? 5 : 3.6),
+      Math.min(
+        dt * (rush ? 2.55 : 1.73),
+        Math.max(step * (rush ? 0.44 : 0.35), dt * 0.68),
+      ),
+    ) * Math.sign(shift);
+  return {
+    x: car.x + dx * step + dz * slide,
+    z: car.z + dz * step - dx * slide,
+    yaw: Math.atan2(dz, dx) - Math.atan2(slide, Math.max(step, dt * 2)),
+    angle: 0,
+    step: Math.hypot(step, slide),
+  };
+}
+export function advance(car: Bot, next: ReturnType<typeof predict>) {
+  const p = plans.get(car)!;
+  car.x = next.x;
+  car.z = next.z;
+  car.yaw = next.yaw;
+  car.d += next.step;
+  if (car.guidance && car.velocity < 0)
+    car.guidance.back = Math.max(0, car.guidance.back - next.step);
+  p.curve = next.angle;
+  if (
+    p.curve >= Math.PI / 2 ||
+    (!p.turn && (p.x - car.x) * p.dx + (p.z - car.z) * p.dz <= 0)
+  ) {
+    if (p.turn) {
+      const dx = p.dx;
+      p.dx = -p.turn * p.dz;
+      p.dz = p.turn * dx;
+    }
+    p.x += p.dx * BLOCK;
+    p.z += p.dz * BLOCK;
+    p.curve = 0;
+    p.returnLane = 0;
+    choose(p);
+  }
+}

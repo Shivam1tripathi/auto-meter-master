@@ -1,0 +1,168 @@
+#profileStats {
+  display: flex;
+  justify-content: center;
+  gap: 0;
+  width: fit-content;
+  margin: 22px auto 0;
+  padding: 12px 0;
+  color: #f7fbff;
+  background: #091b30f5;
+  border: 1px solid #ffffff52;
+  border-radius: 16px;
+  box-shadow: 0 5px 16px #08152c42;
+  font:
+    700 12px/1.3 "Segoe UI",
+    sans-serif;
+}
+#profileStats span {
+  display: grid;
+  gap: 3px;
+  padding: 0 clamp(10px, 2vw, 32px);
+  white-space: nowrap;
+  color: #c4d6e9;
+}
+#profileStats span + span {
+  border-left: 1px solid #ffffff30;
+}
+#profileStats b {
+  font-size: clamp(17px, 1.7vw, 23px);
+  color: white;
+}
+#profileStats span:first-child b {
+  color: #ffcf43;
+}
+#ride #timer {
+  position: static;
+  transform: none;
+  white-space: nowrap;
+  font-size: 15px;
+}
+#ride #timer.daily {
+  background: none;
+  padding: 0;
+  min-width: 155px;
+  text-align: left;
+}
+#timer .track {
+  display: block;
+  height: 5px;
+  margin-top: 5px;
+  background: #34485c;
+  border-radius: 6px;
+  overflow: hidden;
+}
+#targetFill {
+  display: block;
+  background: #55dfba;
+  height: 100%;
+  transition: width 0.3s;
+}
+#dayClock {
+  text-align: right;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 84px;
+  font-weight: 800;
+  font-size: 17px;
+  color: #ffda70;
+}
+#dayClock span {
+  display: block;
+  color: #b1c8dc;
+  font-size: 11px;
+  letter-spacing: 1.4px;
+}
+#ride header {
+  gap: 8px;
+}
+#ride header > .row {
+  flex-wrap: nowrap;
+}
+#ride header > .row:last-child {
+  gap: 7px;
+}
+.ledger {
+  margin: 14px auto;
+  font:
+    600 16px/1.6 "Segoe UI",
+    sans-serif;
+}
+.ledger div {
+  display: flex;
+  justify-content: space-between;
+}
+.ledger div:last-child {
+  border-top: 1px solid #14213d44;
+  margin-top: 7px;
+  padding-top: 6px;
+}
+@media (max-width: 940px) {
+  #ride #timer.daily {
+    font-size: 12px;
+    min-width: 122px;
+  }
+  #dayClock {
+    font-size: 13px;
+    min-width: 65px;
+  }
+  #ride header {
+    padding: 0 8px;
+  }
+  #ride header > .row:last-child {
+    gap: 4px;
+  }
+  #ride header button {
+    font-size: 12px;
+    min-width: 26px;
+    padding: 4px;
+  }
+}
+@media (max-width: 730px) {
+  #ride {
+    grid-template-rows: 82px minmax(0, 1fr) 62px;
+  }
+  #ride header {
+    position: relative;
+    padding-bottom: 28px;
+  }
+  #ride #timer.daily {
+    position: absolute;
+    left: 10px;
+    bottom: 7px;
+    width: calc(100% - 20px);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  #timer .track {
+    flex: 1;
+    margin: 0;
+  }
+  #ride header small {
+    display: none;
+  }
+  #ride header h2 {
+    font-size: 12px;
+  }
+  #ride #cameraMode,
+  #ride header button {
+    font-size: 11px;
+    padding: 2px;
+    min-width: 22px;
+  }
+  #ride header > .row {
+    gap: 3px;
+  }
+  #profileStats {
+    margin-top: 10px;
+    padding: 6px 0;
+    font-size: 11px;
+  }
+}
+@media (max-height: 540px) {
+  #profileStats {
+    margin-top: 8px;
+    padding: 5px 0;
+  }
+}

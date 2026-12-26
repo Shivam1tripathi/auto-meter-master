@@ -1,0 +1,79 @@
+import { chromium } from "playwright-core";
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+try {
+  const p = await browser.newPage({ viewport: { width: 1200, height: 760 } });
+  p.setDefaultTimeout(15000);
+  p.on("pageerror", (e) => console.log("ERROR", e));
+  p.on("console", (m) => {
+    if (m.type() == "warning" || m.type() == "error") console.log(m.text());
+  });
+  await p.goto("http://127.0.0.1:5173/");
+  await p.waitForSelector("#play");
+  await p.evaluate(() => document.fonts.ready);
+  await p.waitForTimeout(650);
+  await p.screenshot({ path: "menu.jpg" });
+  if ((await p.locator("#home button").count()) !== 1)
+    throw Error("Expected one Play button");
+  await p.click("#play");
+  await p.waitForTimeout(650);
+  await p.screenshot({ path: "parked.jpg" });
+  const stats = () => p.locator(".stats").innerText();
+  if (await p.locator("#camera,#undo,#clear").count())
+    throw Error("Route controls still visible");
+  const initial = await p.locator("#radar").evaluate((el) => el.toDataURL());
+  const r = await p.locator("#radar").boundingBox();
+  await p.mouse.click(r.x + 50, r.y + 65);
+  await p.keyboard.press("m");
+  await p.keyboard.press("r");
+  if (initial !== (await p.locator("#radar").evaluate((el) => el.toDataURL())))
+    throw Error("Editable mini-map");
+  console.log("Map is read-only");
+  await p.waitForTimeout(800);
+  if (!(await stats()).includes("0.00 km")) throw Error("Uncommanded movement");
+  await p.keyboard.down("w");
+  await p.waitForFunction(
+    () => !document.querySelector(".stats").textContent.includes("0.00 km"),
+  );
+  await p.waitForTimeout(780);
+  await p.keyboard.up("w");
+  await p.keyboard.down("Space");
+  await p.waitForTimeout(820);
+  await p.keyboard.up("Space");
+  console.log("Braked", await stats());
+  await p.screenshot({ path: "manual.jpg" });
+  const parked = await stats();
+  await p.waitForTimeout(620);
+  if (parked !== (await stats())) throw Error("Did not stay stopped");
+  await p.keyboard.down("ArrowLeft");
+  await p.waitForTimeout(570);
+  await p.keyboard.up("ArrowLeft");
+  await p.screenshot({ path: "turn.jpg" });
+  await p.keyboard.down("ArrowDown");
+  await p.waitForTimeout(640);
+  await p.keyboard.up("ArrowDown");
+  console.log("Reverse", await stats());
+  await p.keyboard.press("p");
+  await p.click("#exit");
+  await p.click("#play");
+  await p.click("#findRide");
+  await p.click("#cancelChoice");
+  if (await p.locator("#p0").isVisible())
+    throw Error("Customer assigned before selection");
+  await p.click("#findRide");
+  await p.click("#local");
+  await p.waitForSelector("#p0");
+  await p.keyboard.press("p");
+  await p.click("#retry");
+  await p.click("#findRide");
+  await p.click("#intercity");
+  await p.waitForSelector("#p0");
+  if ((await p.locator("#ride h2").innerText()) !== "Intercity")
+    throw Error("Wrong ride type");
+  await p.keyboard.down("ArrowUp");
+  await p.waitForTimeout(1300);
+  await p.keyboard.up("ArrowUp");
+  console.log("Finale", await stats());
+  await p.screenshot({ path: "traffic.jpg" });
+} finally {
+  await browser.close();
+}

@@ -1,0 +1,138 @@
+#ride[data-view="map"] #overlay {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+#ride[data-view="map"] #overlay:active {
+  cursor: grabbing;
+}
+#ride[data-view="map"] :is(#alerts, #pumpPanel, #repair) {
+  display: none;
+}
+#ride[data-view="map"]:has(#mapTools:not([hidden])) #middle {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+#ride[data-view="map"]:has(#mapTools:not([hidden])) #board {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+#mapTools:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  --gap: clamp(10px, 1.6vw, 30px);
+  --size: clamp(38px, 5vw, 62px);
+  font:
+    800 clamp(16px, 2vw, 29px)/1.1 "Baloo 2",
+    sans-serif;
+  color: white;
+}
+#mapTools :is(button, .mapCity, .mapTrip) {
+  display: flex;
+  align-items: center;
+  background: #050f31f5;
+  border: 2px solid #c8d6ff;
+  border-radius: 100px;
+  height: var(--size);
+  padding: 0 0.9em;
+  box-shadow: 0 5px 13px #0009;
+  font: inherit;
+  color: white;
+}
+#mapTools button {
+  pointer-events: auto;
+  cursor: pointer;
+}
+#mapTools .mapCity {
+  position: absolute;
+  top: var(--gap);
+  left: var(--gap);
+  gap: 0.4em;
+  letter-spacing: 0.03em;
+}
+#mapTools .mapCity canvas {
+  position: static;
+  width: 2.1em;
+  height: auto;
+}
+#mapTools #mapBack {
+  position: absolute;
+  top: var(--gap);
+  right: var(--gap);
+}
+#mapTools .mapTrip {
+  position: absolute;
+  bottom: var(--gap);
+  left: var(--gap);
+  border-radius: 1em;
+  height: auto;
+  padding: 0.5em 0.85em;
+  gap: 0.7em;
+  max-width: 48%;
+}
+#mapTools .mapTrip div {
+  display: grid;
+  gap: 0.2em;
+  border-left: 2px solid #b6c7ef;
+  padding-left: 0.7em;
+}
+#mapTools .mapTrip span {
+  font-size: 0.78em;
+  color: #e3edff;
+}
+#mapTools .mapTrip i {
+  width: 1.26em;
+  height: 1.26em;
+  flex: none;
+  border: 0.38em solid #24e9ec;
+  box-sizing: border-box;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  margin-bottom: 0.3em;
+}
+#mapTools.onTrip .mapTrip i {
+  border-color: #ff534e;
+}
+#mapTools .mapActions,
+#mapTools .mapZoom {
+  position: absolute;
+  right: var(--gap);
+  bottom: var(--gap);
+  display: flex;
+  gap: 0.55em;
+}
+#mapTools .mapZoom {
+  bottom: calc(var(--size) + 3 * var(--gap));
+  flex-direction: column;
+}
+#mapTools .mapZoom button {
+  width: var(--size);
+  justify-content: center;
+  font: 700 calc(var(--size) * 0.75)/1 system-ui;
+  padding: 0;
+}
+#mapTools #mapLocate {
+  background: #ffda00;
+  color: #070f24;
+  border-color: #fff;
+}
+#mapTools button:hover {
+  filter: brightness(1.17);
+}
+@media (max-width: 650px) {
+  #mapTools .mapActions {
+    flex-direction: column;
+    font-size: 13px;
+  }
+  #mapTools .mapZoom {
+    bottom: calc(2 * var(--size) + 4 * var(--gap));
+  }
+}
+#mapTools button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

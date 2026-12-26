@@ -1,0 +1,272 @@
+import type { Bot } from "./driving";
+import { junctionX, junctionZ, HALF_ROAD } from "./road";
+import * as T from "three";
+import { lights, signal, crossings, pedestrians, type Walker } from "./rules";
+import { passenger } from "./stops";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+export function streetLife(scene: T.Scene) {
+  const fixtures: T.BufferGeometry[] = [];
+  function box(
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    c: string,
+  ) {
+    const g = new T.BoxGeometry(w, h, d).toNonIndexed();
+    g.translate(x, y, z);
+    const rgb = new T.Color(c),
+      arr = new Float32Array(g.attributes.position.count * 3);
+    for (let k = 0; k < arr.length; k += 3) rgb.toArray(arr, k);
+    g.setAttribute("color", new T.BufferAttribute(arr, 3));
+    fixtures.push(g);
+  }
+  for (const c of crossings)
+    for (let i = -7; i <= 7; i++)
+      box(
+        c.x + i * 0.397 * c.dx,
+        0.014,
+        c.z + i * 0.397 * c.dz,
+        c.dx ? 0.175 : 0.86,
+        0.006,
+        c.dz ? 0.175 : 0.86,
+        "#faf3df",
+      );
+  // A traffic constable faces each approach and signals with a baton.
+  const officers = lights.map((l) => {
+    const root = new T.Group(),
+      arm = new T.Group();
+    const uniform = "#cfad75",
+      white = "#fff7e6",
+      dark = "#182332",
+      skin = "#975332";
+    function part(
+      parent: T.Group,
+      c: string,
+      x: number,
+      y: number,
+      z: number,
+      w: number,
+      h: number,
+      d: number,
+    ) {
+      const mesh = new T.Mesh(
+        new T.BoxGeometry(w, h, d),
+        new T.MeshStandardMaterial({ color: c }),
+      );
+      mesh.position.set(x, y, z);
+      parent.add(mesh);
+    }
+    for (const side of [-1, 1]) {
+      part(root, uniform, side * 0.078, 0.21, 0, 0.124, 0.4, 0.15);
+      part(root, dark, side * 0.078, 0.055, 0.03, 0.128, 0.1, 0.21);
+      part(root, "#dcff37", side * 0.092, 0.57, 0.12, 0.04, 0.29, 0.025);
+      part(root, dark, side * 0.05, 0.823, 0.119, 0.035, 0.026, 0.019);
+    }
+    part(root, white, 0, 0.554, 0, 0.314, 0.34, 0.225);
+    part(root, dark, 0, 0.415, 0, 0.34, 0.06, 0.25);
+    part(root, skin, 0, 0.816, 0, 0.231, 0.232, 0.221);
+    part(root, dark, 0, 0.765, 0.125, 0.112, 0.028, 0.018);
+    part(root, dark, 0, 0.918, 0.045, 0.32, 0.052, 0.337);
+    part(root, white, 0, 0.984, 0, 0.336, 0.108, 0.29);
+    part(root, "#ffb21a", 0, 0.965, 0.15, 0.053, 0.06, 0.015);
+    part(root, white, -0.2, 0.55, 0, 0.092, 0.29, 0.1);
+    part(root, skin, -0.2, 0.393, 0, 0.085, 0.099, 0.086);
+    root.add(arm);
+    arm.position.set(0.17, 0.67, 0);
+    part(arm, white, 0.109, 0, 0, 0.217, 0.096, 0.1);
+    part(arm, skin, 0.26, 0, 0, 0.11, 0.08, 0.085);
+    part(arm, dark, 0.3, 0, 0, 0.06, 0.13, 0.06);
+    part(arm, "#ff371d", 0.3, 0.182, 0, 0.063, 0.254, 0.063);
+    root.rotation.y = Math.atan2(-l.dx, -l.dz);
+    root.position.set(
+      l.x + l.dx * 0.98 + l.dz * (HALF_ROAD - 0.19),
+      0.014,
+      l.z + l.dz * 0.98 - l.dx * (HALF_ROAD - 0.19),
+    );
+    scene.add(root);
+    return { root, arm };
+  });
+  const patrol = officers[0].root.clone();
+  const baton =
+    patrol.children[officers[0].root.children.indexOf(officers[0].arm)];
+  scene.add(patrol);
+  const timers: {
+    display: T.Mesh;
+    ctx: CanvasRenderingContext2D;
+    tex: T.CanvasTexture;
+    last: string;
+  }[] = [];
+  const poles = lights.map((l) => {
+    const x = l.x + l.dz * (HALF_ROAD + 0.11),
+      z = l.z - l.dx * (HALF_ROAD + 0.11);
+    box(x, 0.96, z, 0.067, 1.92, 0.067, "#2c3240");
+    for (let j = 0; j < 3; j++)
+      box(x, 0.18 + j * 0.23, z, 0.084, 0.107, 0.084, "#ffbd19");
+    const hx = x - l.dz * 1.63,
+      hz = z + l.dx * 1.63;
+    box(
+      (x + hx) / 2,
+      2.11,
+      (z + hz) / 2,
+      l.dx ? 0.064 : 1.72,
+      0.065,
+      l.dx ? 1.72 : 0.064,
+      "#293746",
+    );
+    box(x, 1.96, z, 0.068, 0.36, 0.068, "#293746");
+    box(hx, 1.76, hz, l.dx ? 0.19 : 0.33, 0.938, l.dx ? 0.33 : 0.19, "#152337");
+    box(
+      l.x + l.dz * (HALF_ROAD / 2),
+      0.014,
+      l.z - l.dx * (HALF_ROAD / 2),
+      l.dx ? 0.095 : HALF_ROAD - 0.2,
+      0.006,
+      l.dx ? HALF_ROAD - 0.2 : 0.095,
+      "#fffbe8",
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = 160;
+    canvas.height = 120;
+    const ctx = canvas.getContext("2d")!,
+      tex = new T.CanvasTexture(canvas);
+    tex.colorSpace = T.SRGBColorSpace;
+    const display = new T.Mesh(
+      new T.PlaneGeometry(0.73, 0.54),
+      new T.MeshBasicMaterial({ map: tex }),
+    );
+    display.position.set(
+      hx - l.dz * 0.58 - l.dx * 0.11,
+      1.83,
+      hz + l.dx * 0.58 - l.dz * 0.11,
+    );
+    display.rotation.y = Math.atan2(-l.dx, -l.dz);
+    scene.add(display);
+    timers.push({ display, tex, ctx, last: "" });
+    return ["red", "amber", "green"].map((color, i) => {
+      const bulb = new T.Mesh(
+        new T.CircleGeometry(0.118, 16),
+        new T.MeshBasicMaterial(),
+      );
+      bulb.position.set(hx - l.dx * 0.099, 2.04 - i * 0.29, hz - l.dz * 0.099);
+      bulb.rotation.y = Math.atan2(-l.dx, -l.dz);
+      scene.add(bulb);
+      return { bulb, color };
+    });
+  });
+  const fixed = new T.Mesh(
+    mergeGeometries(fixtures),
+    new T.MeshStandardMaterial({ vertexColors: true }),
+  );
+  fixed.receiveShadow = true;
+  fixed.castShadow = true;
+  scene.add(fixed);
+  const figures = pedestrians(0).map((_, i) => {
+    const p = passenger(
+      ["#e12d5c", "#e78b1a", "#008f79", "#4a49ae", "#f2d240"][i % 5],
+      i % 3,
+    );
+    p.root.scale.setScalar(0.88);
+    const pivot = new T.Group();
+    pivot.add(p.root);
+    scene.add(pivot);
+    return { p, pivot };
+  });
+  return (
+    time: number,
+    crowd: Walker[],
+    a: number,
+    b: number,
+    street: boolean,
+    cars: Bot[],
+  ) => {
+    const order = cars.find(
+      (o) => o.guidance && Math.hypot(o.guidance.x - a, o.guidance.z - b) < 28,
+    )?.guidance;
+    patrol.visible = street && !!order;
+    if (order && street) {
+      const { x, z, yaw } = order;
+      const dx = Math.round(Math.cos(yaw)),
+        dz = dx ? 0 : Math.sign(Math.sin(yaw));
+      const u = junctionX(x),
+        v = junctionZ(z);
+      const side = HALF_ROAD - 0.13;
+      patrol.position.set(
+        dx
+          ? Math.abs(x - u) < 4
+            ? u + dx * side
+            : x + dx * 1.4
+          : u + dz * side,
+        0.014,
+        dz
+          ? Math.abs(z - v) < 4
+            ? v + dz * side
+            : z + dz * 1.4
+          : v - dx * side,
+      );
+      patrol.rotation.y = Math.atan2(
+        x - patrol.position.x,
+        z - patrol.position.z,
+      );
+      baton.rotation.z =
+        (order.back > 0 ? 0.58 : -0.16) + Math.sin(7 * time) * 0.68;
+    }
+    poles.forEach((group, i) => {
+      const phase = signal(lights[i], time);
+      const timer = timers[i],
+        key = phase.color + phase.seconds;
+      timer.display.visible =
+        street &&
+        Math.abs(lights[i].x - a) < 42 &&
+        Math.abs(lights[i].z - b) < 42;
+      if (timer.display.visible && key !== timer.last) {
+        const { ctx } = timer;
+        timer.last = key;
+        ctx.fillStyle = "#0a111b";
+        ctx.fillRect(0, 0, 160, 120);
+        ctx.fillStyle =
+          phase.color === "green"
+            ? "#44ff94"
+            : phase.color === "amber"
+              ? "#ffd24a"
+              : "#ff564b";
+        ctx.font = "bold 104px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(String(phase.seconds).padStart(2, "0"), 80, 96);
+        timer.tex.needsUpdate = true;
+      }
+      const { root, arm } = officers[i];
+      root.visible =
+        street && Math.hypot(root.position.x - a, root.position.z - b) < 22;
+      arm.rotation.z =
+        phase.color === "green" ? -0.42 + Math.sin(time * 5) * 0.45 : 0.76;
+
+      group.forEach(({ bulb, color }, j) => {
+        bulb.material.color.set(
+          phase.color === color
+            ? ["#ff1e11", "#ffbf15", "#19ff80"][j]
+            : "#3b4046",
+        );
+      });
+    });
+    crowd.forEach((w, i) => {
+      const { p, pivot } = figures[i];
+      pivot.visible = street && Math.hypot(w.x - a, w.z - b) < 19;
+      if (!pivot.visible) return;
+      const stride = w.moving ? Math.sin(time * 11 + i) : 0;
+      pivot.position.set(
+        w.x,
+        w.lift + (w.moving ? 0.012 : 0.083) + Math.abs(stride) * 0.029,
+        w.z,
+      );
+      pivot.rotation.set(0, Math.PI / 2 - w.yaw, w.tilt, "YXZ");
+      p.legs[0].rotation.x = stride * 0.52;
+      p.legs[1].rotation.x = -stride * 0.52;
+      p.arm.position.y = 0.445;
+      p.arm.rotation.x = stride * 0.51;
+      p.arm.rotation.z = 0.12;
+    });
+  };
+}

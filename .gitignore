@@ -1,0 +1,10 @@
+node_modules/
+dist/
+vite.log
+vite.err
+*.jpg
+
+sound-sources/unused/
+.env
+.env.*
+!.env.example
