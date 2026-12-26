@@ -95,6 +95,7 @@ export function streetLife(scene: T.Scene) {
   scene.add(patrol);
   const timers: {
     display: T.Mesh;
+    farDisplay: T.Mesh;
     ctx: CanvasRenderingContext2D;
     tex: T.CanvasTexture;
     last: string;
@@ -144,7 +145,15 @@ export function streetLife(scene: T.Scene) {
     );
     display.rotation.y = Math.atan2(-l.dx, -l.dz);
     scene.add(display);
-    timers.push({ display, tex, ctx, last: "" });
+    // Opposing approaches share a phase. Repeat each signal on the back
+    // of its housing so drivers at the opposite stop line can still see it.
+    // Rotate a second face to keep the countdown readable from either side.
+    const farDisplay = display.clone();
+    farDisplay.rotation.y += Math.PI;
+    farDisplay.position.x += l.dx * 0.22;
+    farDisplay.position.z += l.dz * 0.22;
+    scene.add(farDisplay);
+    timers.push({ display, farDisplay, tex, ctx, last: "" });
     return ["red", "amber", "green"].map((color, i) => {
       const bulb = new T.Mesh(
         new T.CircleGeometry(0.118, 16),
@@ -152,8 +161,12 @@ export function streetLife(scene: T.Scene) {
       );
       bulb.position.set(hx - l.dx * 0.099, 2.04 - i * 0.29, hz - l.dz * 0.099);
       bulb.rotation.y = Math.atan2(-l.dx, -l.dz);
-      scene.add(bulb);
-      return { bulb, color };
+      const farBulb = bulb.clone();
+      farBulb.rotation.y += Math.PI;
+      farBulb.position.x += l.dx * 0.198;
+      farBulb.position.z += l.dz * 0.198;
+      scene.add(bulb, farBulb);
+      return { bulb, farBulb, color };
     });
   });
   const fixed = new T.Mesh(
@@ -221,6 +234,7 @@ export function streetLife(scene: T.Scene) {
         street &&
         Math.abs(lights[i].x - a) < 42 &&
         Math.abs(lights[i].z - b) < 42;
+      timer.farDisplay.visible = timer.display.visible;
       if (timer.display.visible && key !== timer.last) {
         const { ctx } = timer;
         timer.last = key;
@@ -243,7 +257,8 @@ export function streetLife(scene: T.Scene) {
       arm.rotation.z =
         phase.color === "green" ? -0.42 + Math.sin(time * 5) * 0.45 : 0.76;
 
-      group.forEach(({ bulb, color }, j) => {
+      group.forEach(({ bulb, farBulb, color }, j) => {
+        bulb.visible = farBulb.visible = timer.display.visible;
         bulb.material.color.set(
           phase.color === color
             ? ["#ff1e11", "#ffbf15", "#19ff80"][j]

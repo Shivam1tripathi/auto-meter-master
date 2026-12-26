@@ -14,8 +14,10 @@ import {
   signal,
   violations,
 } from "./rules";
-import { resetPlan } from "./commute";
+import { ENTRY_DISTANCE, resetPlan } from "./commute";
 
+// At most 30% of one lane per order, even when the driver stays stuck.
+export const POLICE_NUDGE = 0.48;
 type Watch = { distance: number; idle: number };
 type Patrol = { clock: number; tick: number; watch: Map<Bot, Watch> };
 const patrols = new WeakMap<Bot[], Patrol>();
@@ -92,7 +94,19 @@ export function manageFlow(
         if (car.velocity < 0) car.velocity = 0;
         car.guidance = undefined;
         w.idle = 0;
-      } else priority.push(car);
+      } else {
+        priority.push(car);
+        const order = car.guidance;
+        if (
+          w.idle >= 1.25 &&
+          !order.assist &&
+          car.stun <= 0 &&
+          !crossingAhead(car, people, 3)
+        ) {
+          order.back = 0;
+          order.assist = { remaining: POLICE_NUDGE, direction: 0 };
+        }
+      }
       continue;
     }
     if (
@@ -159,6 +173,13 @@ export function manageFlow(
     resetPlan(car);
     return true;
   }
+  // Give drivers already in the junction first chance to leave.
+  const inside = (car: Bot) =>
+    Math.max(
+      Math.abs(car.x - junctionX(car.x)),
+      Math.abs(car.z - junctionZ(car.z)),
+    ) < ENTRY_DISTANCE;
+  stalled.sort((a, b) => Number(inside(b)) - Number(inside(a)));
   // Give one driver at a time room to reverse and merge. Leave wrecks in place.
   for (const car of stalled) {
     if (priority.some((o) => Math.hypot(o.x - car.x, o.z - car.z) < 10))
@@ -185,7 +206,7 @@ export function manageFlow(
       z: car.z,
       yaw: car.yaw,
       until: time + 5,
-      back: 1.35,
+      back: inside(car) ? 0 : 1.35,
       merged: false,
     };
     car.velocity = 0;

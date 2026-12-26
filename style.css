@@ -53,6 +53,26 @@ button:disabled {
   background: #087945;
   color: white;
 }
+#startingRide {
+  height: 100dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  background: #091827;
+  color: #fff;
+  font-size: 19px;
+}
+#startingRide::before {
+  content: "";
+  width: 34px;
+  height: 34px;
+  border: 4px solid #33465b;
+  border-top-color: #ffcc32;
+  border-radius: 50%;
+  animation: rideSpin .75s linear infinite;
+}
+@keyframes rideSpin { to { transform: rotate(360deg); } }
 section#home {
   position: relative;
   height: 100dvh;
@@ -132,8 +152,7 @@ h1 small {
 }
 .row,
 header,
-footer,
-.stats {
+footer {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -327,9 +346,6 @@ meter {
   height: 100%;
   cursor: grab;
 }
-#ride[data-view="street"] #go {
-  display: none;
-}
 #ride[data-view="follow"] #board {
   cursor: default;
 }
@@ -431,13 +447,6 @@ header button {
   padding: 8px 14px;
   box-shadow: 0 3px #060f21;
 }
-.stats {
-  font-weight: 800;
-  color: #ffdb48;
-}
-#go {
-  font-size: 21px;
-}
 #card {
   width: 100%;
   border-radius: 12px;
@@ -492,8 +501,7 @@ header button {
     font-size: 11px;
   }
   header button,
-  footer button,
-  #go {
+  footer button {
     font-size: 14px;
     padding: 8px 10px;
     border-radius: 12px;
@@ -501,10 +509,6 @@ header button {
   #timer {
     font-size: 19px;
     padding: 4px 9px;
-  }
-  .stats {
-    width: 100%;
-    font-size: 14px;
   }
 }
 @media (orientation: portrait) {
@@ -586,8 +590,5 @@ header button {
   header,
   footer {
     padding: 3px;
-  }
-  .stats {
-    width: auto;
   }
 }

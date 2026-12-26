@@ -188,7 +188,11 @@ export function rickshaw(env: T.Texture) {
     fork.add(leg);
   }
   round(chrome, 1.117, 0.739, 0, 0.1, 0.156, 0.156);
-  round("#fff6cc", 1.178, 0.739, 0, 0.065, 0.13, 0.13);
+  const lens = new T.MeshBasicMaterial({ color: 0x9da5ad });
+  const headlight = new T.Mesh(new T.SphereGeometry(1, 14, 10), lens);
+  headlight.scale.set(0.065, 0.13, 0.13);
+  headlight.position.set(1.178, 0.739, 0);
+  chassis.add(headlight);
   for (let i = -10; i <= 10; i++)
     round(
       i % 3 ? "#ff8a00" : "#ffe135",
@@ -297,6 +301,7 @@ export function rickshaw(env: T.Texture) {
         steer: number;
         braking: boolean;
       },
+      lightsOn = false,
     ) {
       spin -=
         ((a - root.position.x) * Math.cos(yaw) +
@@ -306,7 +311,10 @@ export function rickshaw(env: T.Texture) {
       fork.rotation.y = -motion.steer;
       chassis.rotation.z = motion.pitch;
       chassis.rotation.x = motion.sway;
-      brakes.color.set(motion.braking ? 0xff644d : 0xa9151d);
+      lens.color.set(lightsOn ? 0xfff6cc : 0x9da5ad);
+      brakes.color.set(
+        motion.braking ? 0xff644d : lightsOn ? 0xe72a2d : 0xa9151d,
+      );
       paint.color.set(color);
       updatePanels(motion.dents);
       shell.material.color.copy(paint.color);

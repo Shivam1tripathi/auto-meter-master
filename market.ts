@@ -639,6 +639,7 @@ export function city() {
     transfer?: import("./curb").Transfer,
     hour = 12,
     weather = "Clear",
+    lightsOn = false,
   ) {
     const now = performance.now(),
       delta = now - previous;
@@ -663,7 +664,7 @@ export function city() {
       renderer.setSize(1512, 972, false);
     updateCars(bots, t, a, b);
     playerDamage(damage, t);
-    auto.pose(a, b, heading, color, t, motion);
+    auto.pose(a, b, heading, color, t, motion, lightsOn);
     const street = view != "map",
       inside = view === "cockpit";
     markRoute(a, b, heading, route, !!party.find((p) => p.state !== 2)?.state);
@@ -793,7 +794,7 @@ export function city() {
       12 + Math.abs(height) * 24,
       b - 12,
     );
-    headlamp.intensity = 55 * (1 - light);
+    headlamp.intensity = lightsOn ? 55 + 25 * light : 0;
     headlamp.position.set(
       a + Math.cos(heading) * 0.9,
       0.72,

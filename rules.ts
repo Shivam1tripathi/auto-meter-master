@@ -154,14 +154,15 @@ export function coaching(
   t: number,
 ) {
   const warnings: string[] = [];
-  if (crossing) warnings.push("Pedestrian ahead · Brake and yield");
+  if (crossing && car.speed > 0.3)
+    warnings.push("Pedestrian ahead · Brake and yield");
   if (light && signal(light, t).color === "red" && car.speed > 0.3) {
     const distance =
       (light.x - car.x) * light.dx + (light.z - car.z) * light.dz;
     if (distance < (car.speed * car.speed) / 30 + car.speed * 0.65 + 1.4)
       warnings.push("Red light · Brake before the line");
   }
-  if (Math.abs(car.roll) > 0.15)
+  if (Math.abs(car.roll) > 0.13)
     warnings.push("Wheel lifting · Straighten out");
   if (car.speed > 0.8 && wrongSide(car))
     warnings.push("Wrong side · Return to the left");

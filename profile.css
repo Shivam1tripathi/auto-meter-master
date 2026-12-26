@@ -43,6 +43,19 @@
   min-width: 155px;
   text-align: left;
 }
+.balances {
+  display: flex;
+  gap: clamp(10px, 1.5vw, 24px);
+  font-size: 0.85em;
+  color: #b1c8dc;
+}
+.balances strong {
+  font-size: 1.2em;
+  color: #ffda70;
+}
+#earnedToday {
+  color: #55dfba;
+}
 #timer .track {
   display: block;
   height: 5px;
@@ -97,7 +110,7 @@
   margin-top: 7px;
   padding-top: 6px;
 }
-@media (max-width: 940px) {
+@media (max-width: 1050px) {
   #ride #timer.daily {
     font-size: 12px;
     min-width: 122px;

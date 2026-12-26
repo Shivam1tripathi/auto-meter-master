@@ -628,6 +628,47 @@ for (let t = 0; t < CYCLE; t += 0.25) {
   assert(a.seconds >= 1 && signal(l, t + CYCLE).color === a.color);
   if (a.seconds > 1) assert(signal(l, t + 1).seconds === a.seconds - 1);
 }
+// Both lanes must see the same signal, including from the reverse directions.
+for (let i = 0; i < lights.length; i += 4) {
+  for (let j = 0; j < 4; j++) {
+    const face = lights[i + j],
+      opposite = lights[i + ((j + 2) % 4)];
+    for (let t = 0; t < CYCLE; t += 0.5) {
+      const a = signal(face, t),
+        b = signal(opposite, t);
+      assert(a.color === b.color && a.seconds === b.seconds);
+      assert(
+        a.color === "red" ||
+          signal(lights[i + ((j + 1) % 4)], t).color === "red",
+      );
+    }
+    for (const lane of [0.5 * LANE, 1.5 * LANE]) {
+      const { dx, dz } = face;
+      const pos = {
+        x: face.x - dx * 6 + dz * lane,
+        z: face.z - dz * 6 - dx * lane,
+        yaw: Math.atan2(dz, dx),
+      };
+      assert(approach(pos) === face);
+      if (i !== 0) continue;
+      const cars = fleet(1, 0).slice(0, 1),
+        bot = cars[0];
+      Object.assign(bot, pos, { velocity: 10, speed: 10, rush: true, stun: 0 });
+      const observer = { x: face.x + 50, z: face.z + 50, yaw: 0 };
+      const distance = () => (face.x - bot.x) * dx + (face.z - bot.z) * dz;
+      const green = (dx ? 8 : 22) - face.offset;
+      for (let frame = -150; frame < 0; frame++) {
+        trafficStep(cars, 1 / 60, -1, observer, green + frame / 60, []);
+        assert(distance() >= 0.83);
+      }
+      assert(bot.velocity === 0);
+      for (let frame = 0; frame < 150; frame++)
+        trafficStep(cars, 1 / 60, -1, observer, green + frame / 60, []);
+      assert(distance() < 0);
+    }
+  }
+}
+console.log("Passed four-way signals, countdowns and stops in both lanes");
 // A faster driver behind a slower one must pass, clear the vehicle and merge back.
 // Give the full passing manoeuvre a straight of at least 110 units before the next red light.
 configureCity(7);
@@ -703,6 +744,57 @@ console.log(
     assert(Math.abs(v.z - lane) < 0.01);
   }
 }
+// An officer must let the vehicle inside the box leave first, then release
+// the instructed lane while even a rushing third driver waits outside.
+{
+  const player = driver().car;
+  const [lead, exiting, rushing] = fleet(1, 0).slice(0, 3);
+  const x = X(8),
+    z = Z(8);
+  Object.assign(lead, {
+    x: x - 4.65,
+    z: z - 0.8,
+    yaw: 0,
+    velocity: 0,
+    stun: 0,
+    guidance: {
+      x: x - 4.65,
+      z: z - 0.8,
+      yaw: 0,
+      until: 5,
+      back: 0,
+      merged: false,
+    },
+  });
+  Object.assign(exiting, {
+    x: x + 0.8,
+    z: z - 2,
+    yaw: Math.PI / 2,
+    velocity: 0,
+    stun: 0,
+  });
+  Object.assign(rushing, {
+    x: x - 2.4,
+    z: z + 6,
+    yaw: -Math.PI / 2,
+    velocity: 8,
+    rush: true,
+    stun: 0,
+  });
+  const line = [lead, exiting, rushing];
+  for (let i = 1; i <= 290; i++) {
+    trafficStep(line, 1 / 60, -1, player, i / 60, []);
+    assert(rushing.z >= z + 4.59);
+    if (i === 90) assert(exiting.z > z);
+  }
+  assert(
+    exiting.z > z + 5 &&
+      Math.hypot(lead.x - (x - 4.65), lead.z - (z - 0.8)) > 2,
+  );
+  for (let i = 291; i <= 660; i++)
+    trafficStep(line, 1 / 60, -1, player, i / 60, []);
+  assert(rushing.z < z + 4);
+}
 // A jam must clear through continuous driving, not a change of spawn point.
 {
   const observer = driver().car,
@@ -752,6 +844,52 @@ for (const obstacle of ["person", "player", "car"]) {
   }
   assert(called);
 }
+// A boxed-in bot ignores its first order. The officer can ease it aside
+// once, but must leave a crossing pedestrian and the player's auto alone.
+for (const obstacle of ["none", "walker", "player", "bot"]) {
+  const observer = driver().car,
+    x = observer.x + 10,
+    z = observer.z;
+  const jam = fleet(1, 0).slice(0, 4);
+  const stuck = jam[0];
+  Object.assign(stuck, { x, z, yaw: 0, velocity: 0, rush: false, damage: 9 });
+  for (const [i, dx, dz] of [
+    [1, 1.55, 0],
+    [2, -1.55, 0],
+    [3, obstacle === "bot" ? 0 : 2.2, obstacle === "bot" ? -1 : -1.6],
+  ]) {
+    Object.assign(jam[i], {
+      x: x + dx,
+      z: z + dz,
+      yaw: 0,
+      velocity: 0,
+      damage: 100,
+    });
+  }
+  if (obstacle === "player") Object.assign(observer, { x, z: z - 1 });
+  const walkers =
+    obstacle === "walker"
+      ? [{ x, z: z - 1, yaw: 0, moving: true, tilt: 0, lift: 0 }]
+      : [];
+  let nudges = 0;
+  for (let frame = 1; frame <= 540; frame++) {
+    const old = stuck.z;
+    trafficStep(jam, 1 / 60, -1, observer, frame / 60, walkers, () => nudges++);
+    assert(Math.abs(stuck.z - old) < 0.012);
+    assert(stuck.x === x && stuck.damage === 9);
+    if (frame < 375 || obstacle !== "none")
+      assert(Math.abs(stuck.z - z) < 1e-6);
+  }
+  assert(nudges === (obstacle === "none" ? 1 : 0));
+  if (obstacle === "none") {
+    assert(Math.abs(z - stuck.z - 0.48) < 1e-6);
+    jam.pop();
+    for (let f = 541; f <= 780; f++)
+      trafficStep(jam, 1 / 60, -1, observer, f / 60, []);
+    assert(stuck.x > x + 2 && stuck.z < z - 1);
+  }
+}
+console.log("Passed delayed police nudge, clearance and return to driving");
 // A wreck remains where it stopped. Red-light queues keep their place.
 
 {
