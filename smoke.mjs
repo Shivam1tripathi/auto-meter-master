@@ -3,8 +3,32 @@ export default async function smoke(p) {
   await p.evaluate(() => document.fonts.ready);
   await p.waitForTimeout(650);
   await p.screenshot({ path: "menu.jpg" });
-  if ((await p.locator("#home button").count()) !== 1)
-    throw Error("Expected one Play button");
+  if ((await p.locator("#home button").count()) !== 2)
+    throw Error("Expected Play and Racing Mode");
+  await p.click("#racingMode");
+  await p.waitForSelector("#raceAction");
+  if (
+    (await p.innerText("#raceTitle")) !== "Ability Racing" ||
+    (await p.locator("#raceChoices, #switchRace").count())
+  )
+    throw Error("Expected direct ability race entry");
+  await p.click("#raceAction");
+  await p.waitForSelector("#powerStatus");
+  await p.keyboard.down("w");
+  if (await p.locator('#raceGear, #racePad [data-key="shift"]').count())
+    throw Error("Unexpected race gear control");
+  await p.waitForFunction(
+    () => Number(document.querySelector("#raceKph").textContent) > 40,
+  );
+  await p.keyboard.up("w");
+  await p.keyboard.press("Escape");
+  const firstCircuit = await p.textContent("#trackName");
+  await p.click("#raceRestart");
+  if ((await p.textContent("#trackName")) === firstCircuit)
+    throw Error("Race restart repeated the same circuit");
+  await p.click("#racePause");
+  await p.click("#raceExit");
+  await p.waitForSelector("#home #play");
   await p.evaluate(() => {
     document.querySelector("#play").click();
     if (document.querySelector("#home"))
