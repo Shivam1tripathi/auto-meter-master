@@ -1,0 +1,284 @@
+#modes {
+  display: flex;
+  align-items: stretch;
+  gap: clamp(6px, 1vw, 15px);
+  justify-content: center;
+  margin: auto auto 0;
+}
+#modes button {
+  font-size: clamp(15px, 1.7vw, 29px);
+  padding: clamp(8px, 1vw, 15px) clamp(11px, 2vw, 32px);
+  margin: 0;
+  border-radius: 18px;
+  white-space: nowrap;
+  border: 3px solid #14213d;
+  box-shadow: 0 5px #14213d;
+}
+#modes #racingMode {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: linear-gradient(#263958, #101b35);
+  color: white;
+  border-color: #ffcf30;
+}
+#racingMode span {
+  background: repeating-conic-gradient(#fff 0 25%, transparent 0 50%) 0 0 / 50%
+    66.667%;
+  height: 0.9em;
+  width: 1.2em;
+  transform: skewX(-12deg);
+  border: 1px solid #fff9;
+}
+@media (max-height: 440px) {
+  #modes button {
+    padding: 5px 10px;
+  }
+}
+dialog.racing {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #10203a;
+  color: white;
+  box-shadow: none;
+}
+dialog.racing::backdrop {
+  backdrop-filter: none;
+}
+#race,
+#race > canvas,
+.raceHud,
+#racePanel {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+#race {
+  font:
+    700 16px/1.25 "Segoe UI",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  touch-action: none;
+  --inset: clamp(10px, 2vw, 28px);
+}
+.raceHud > * {
+  position: absolute;
+  background: #0a162cf2;
+  border: 1px solid #ffffff44;
+  border-radius: 15px;
+  padding: 10px 18px;
+  box-shadow: 0 4px 12px #0c102638;
+}
+.raceRank,
+#trackMap {
+  left: var(--inset);
+}
+.raceRank,
+.raceTime,
+#racePause {
+  top: var(--inset);
+}
+.raceRank {
+  text-align: left;
+  min-width: 130px;
+}
+.raceRank strong,
+#raceSpeed strong {
+  font-size: clamp(26px, 3vw, 45px);
+  font-style: italic;
+  line-height: 1;
+}
+.raceRank strong,
+.raceTime span,
+#raceSpeed b,
+.raceKicker {
+  color: #ffcf34;
+}
+.raceRank b,
+#raceSpeed b {
+  display: block;
+  font-size: 14px;
+  margin-top: 4px;
+}
+.raceTime,
+#turnCall,
+#raceCue {
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.raceTime {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.raceTime b {
+  font-size: 22px;
+}
+#race #yourCap,
+#race #botSpeed {
+  color: #b4d7ed;
+  font-size: 12px;
+}
+#racePause,
+#raceSpeed {
+  right: var(--inset);
+}
+#racePause {
+  color: white;
+}
+#trackMap,
+#raceSpeed {
+  bottom: var(--inset);
+}
+#trackMap {
+  width: clamp(134px, 19vw, 240px);
+  height: auto;
+  padding: 6px;
+}
+#turnCall {
+  top: calc(var(--inset) + 60px);
+  background: #ffcf34;
+  color: #0c1a35;
+  font-size: 16px;
+}
+#raceCue {
+  top: 32%;
+  font: italic 1000 clamp(30px, 5vw, 72px)/1 Arial;
+  color: #ffda39;
+  text-shadow: 0 4px 0 #111f35;
+  -webkit-text-stroke: 1px #14213d;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+#raceCue:empty,
+#turnCall:empty,
+#racePad,
+#racePanel[hidden],
+#race:not([data-state="running"]) .raceHud {
+  display: none;
+}
+#racePanel {
+  display: grid;
+  align-items: center;
+  justify-items: start;
+  padding: 4vw;
+  background: linear-gradient(90deg, #10183190, transparent 90%);
+  overflow: auto;
+}
+#racePanel > div {
+  width: min(395px, 92vw);
+  border-radius: 22px;
+  padding: clamp(18px, 3vw, 32px);
+  text-align: left;
+  background: #0b172df7;
+  border: 1px solid #ffffff42;
+  box-shadow: 0 18px 62px #07162c55;
+  border-top: 5px solid #ffce2d;
+}
+.raceKicker {
+  letter-spacing: 2px;
+  font-size: 13px;
+}
+#racePanel h2 {
+  font: italic 1000 clamp(32px, 4vw, 43px)/1 Arial;
+  letter-spacing: -2px;
+  margin: 14px 0 20px;
+}
+#racePanel p {
+  white-space: pre-line;
+  line-height: 1.7;
+  font-size: 15px;
+}
+#racePanel #raceRecord {
+  color: #b9cde4;
+  font-size: 13px;
+  margin-bottom: 20px;
+}
+#racePanel button {
+  width: 100%;
+  border-radius: 11px;
+  box-shadow: none;
+  margin-top: 6px;
+}
+#racePanel button:not(.gold) {
+  background: #22344d;
+  color: white;
+  border: 1px solid #ffffff26;
+}
+#racePanel button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+#racePanel [hidden],
+#powerStatus:empty {
+  display: none;
+}
+#powerStatus {
+  bottom: var(--inset);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+@media (max-width: 620px), (pointer: coarse) {
+  #powerStatus {
+    bottom: auto;
+    top: calc(var(--inset) + 110px);
+    font-size: 12px;
+  }
+}
+@media (max-width: 620px) {
+  .raceHud > * {
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+  .raceRank {
+    min-width: 0;
+  }
+  .raceRank b {
+    font-size: 10px;
+  }
+  .raceTime {
+    gap: 5px;
+    flex-direction: column;
+  }
+  .raceTime b {
+    font-size: 15px;
+  }
+  #turnCall {
+    font-size: 13px;
+  }
+}
+@media (pointer: coarse) {
+  #racePad {
+    display: flex;
+    bottom: 6px;
+    left: 0;
+    width: 100%;
+    background: transparent;
+    gap: 5px;
+    border: 0;
+    box-shadow: none;
+  }
+  #racePad i {
+    flex: 1;
+  }
+  #racePad button {
+    touch-action: none;
+    padding: 10px 13px;
+  }
+  #raceSpeed,
+  #trackMap {
+    bottom: 75px;
+  }
+}

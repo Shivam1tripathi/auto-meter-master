@@ -1,4 +1,11 @@
 import {
+  raceCapKph,
+  circuits,
+  drawCircuit,
+  maxSpeed,
+  halfWidth,
+} from "./circuit";
+import {
   scenario,
   shortest,
   traffic,
@@ -11,6 +18,333 @@ import {
   rating,
 } from "./game";
 import { dispatch, assignedDistance, guidance, turnCue } from "./dispatch";
+{
+  const {
+    race,
+    track,
+    finish,
+    hazards,
+    corners,
+    length: lapLength,
+    ridgePositions,
+  } = circuits[0];
+  const throttle = { turn: 0, limit: maxSpeed, brake: false };
+  for (const c of circuits) {
+    assert(drawCircuit(c.id).id !== c.id);
+    assert(c.pickups.filter((p) => p.kind === "mystery").length === 5);
+    for (const kind of ["shield", "grip"])
+      assert(c.pickups.filter((p) => p.kind === kind).length === 1);
+    c.pickups.forEach((p, i) => {
+      const next = c.pickups[i + 1]?.s ?? c.length + c.pickups[0].s;
+      assert(next - p.s > 200 && c.laneScale(p.s) === 1);
+      assert(c.ramps.every((r) => p.s < r.s || p.s > r.s + 94));
+    });
+    assert(
+      c.pickups.every((item) =>
+        c.hazards.every((h) => Math.abs(h.s - item.s) > 30),
+      ),
+    );
+    const start = c.track(0),
+      end = c.track(c.length - 0.01);
+    assert(Math.hypot(start.x - end.x, start.z - end.z) < 0.02);
+    for (let s = 0; s < c.length; s += 0.5) {
+      const p = c.track(s);
+      assert(
+        c.walls.every((w) => Math.hypot(w.x - p.x, w.z - p.z) > halfWidth + 8),
+      );
+    }
+    assert(
+      c.ramps.length === 3 &&
+        c.deck(0) === 0 &&
+        c.deck(165) === 9 &&
+        c.deck(c.bridge.end) === 0,
+    );
+    for (const ramp of c.ramps) {
+      const run = c.race(() => 0.5);
+      for (let i = 0; i < 361; i++) run.step(1 / 120, throttle);
+      Object.assign(run.you, { ...ramp, speed: maxSpeed });
+      let highest = 0;
+      for (let i = 0; i < 330; i++) {
+        run.step(1 / 120, throttle);
+        highest = Math.max(highest, run.you.altitude);
+        assert(c.rampHeight(run.you.s, 6) === 0);
+      }
+      assert(
+        highest > 3 &&
+          !run.you.flying &&
+          run.you.altitude === 0 &&
+          run.you.jumpDistance > 30,
+      );
+    }
+    const impact = c.race(() => 0.5);
+    for (let i = 0; i < 361; i++) impact.step(1 / 120, throttle);
+    Object.assign(impact.you, { ...c.hazards[0], speed: maxSpeed });
+    impact.step(1 / 120, throttle);
+    assert(impact.you.speed < maxSpeed && raceCapKph(impact.you) === 100);
+    assert(
+      c.merges
+        .map((m) => m.count)
+        .sort()
+        .join("") === "123",
+    );
+    for (const { start, count } of c.merges) {
+      assert(c.laneScale(start) === 1 && c.laneScale(start + 155) === 1);
+      assert(c.laneScale(start + 60) * halfWidth === count * 2);
+      const squeeze = c.race(() => 0.5);
+      for (let i = 0; i < 361; i++) squeeze.step(1 / 120, throttle);
+      Object.assign(squeeze.you, { s: start + 25, side: 6.4, speed: maxSpeed });
+      squeeze.step(1 / 120, throttle);
+      assert(squeeze.you.impact > 0 && squeeze.you.speed < maxSpeed);
+    }
+    const allLanes = c.race(() => 0.1);
+    for (let n = 0; n < 361; n++) allLanes.step(1 / 120, throttle);
+    for (const [index, row] of allLanes.items.entries()) {
+      assert(row.sides.join(",") === "-6,-2,2,6");
+      for (let i = 0; i < 4; i++)
+        Object.assign(allLanes.racers[i], {
+          s: row.s,
+          side: row.sides[i],
+          speed: 0,
+        });
+      allLanes.step(1 / 120, throttle);
+      assert(
+        allLanes.racers.slice(0, 4).every((r) => r.pickupsTaken === index + 1),
+      );
+      allLanes.you.side = 0;
+      allLanes.step(1 / 120, throttle);
+      assert(allLanes.collected === index + 1);
+    }
+    const competition = c.race(() => 0.5);
+    for (let n = 0; n < 85000 && !competition.bots.every((b) => b.done); n++)
+      competition.step(1 / 120, { limit: 0, turn: 0, brake: false });
+    assert(competition.bots.every((b) => b.done && b.pickupsTaken > 0));
+    console.log("Passed track checks", c.name, c.obstacle, c.pickups.length);
+  }
+  const idle = race(() => 0.5);
+  assert(idle.racers.length === 12 && idle.bots.length === 11);
+  assert(new Set(idle.racers.map((r) => r.side)).size === 4);
+  assert(new Set(idle.racers.map((r) => r.s)).size === 3);
+  assert(Math.abs(lapLength - 3335.31) < 0.01);
+  for (let i = 0; i < 350; i++) idle.step(1 / 120, throttle);
+  assert(idle.racers.every((r) => !r.speed));
+  const parked = { ...throttle, limit: 0 };
+  const ridge = ridgePositions();
+  assert(ridge.length > 0);
+  for (let s = 0; s < lapLength; s += 0.5) {
+    const p = track(s);
+    assert(
+      ridge.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > halfWidth + 32),
+    );
+  }
+  assert(idle.items.length === 7);
+  const power = race(() => 0.1);
+  const advance = (n: number) => {
+    for (let i = 0; i < n; i++) power.step(1 / 120, parked);
+  };
+  advance(361);
+  const mystery = power.items[0],
+    shield = power.items.find((p) => p.kind === "shield")!,
+    grip = power.items.find((p) => p.kind === "grip")!;
+  const collect = (item: typeof mystery, lap = 0) => {
+    Object.assign(power.you, {
+      s: item.s + lap * lapLength,
+      side: item.sides[1],
+      speed: 0,
+      heading: 0,
+    });
+    advance(1);
+  };
+  assert(mystery.kind === "mystery");
+  for (const roll of [0, 0.49, 0.55, 0.75, 0.999]) {
+    let draw = roll;
+    const trial = race(() => {
+      const result = draw;
+      draw = roll;
+      return result;
+    });
+    for (let i = 0; i < 361; i++) trial.step(1 / 120, parked);
+    const player = trial.you;
+    Object.assign(player, {
+      s: mystery.s,
+      side: mystery.sides[1],
+      speed: maxSpeed,
+    });
+    draw = roll / 2;
+    trial.step(1 / 120, throttle);
+    assert(trial.collected === 1 && !!trial.pickupMessage);
+    if (roll < 0.5) {
+      const delta = roll === 0 ? 5 : -12;
+      assert(player.speedDelta === delta && raceCapKph(player) === 100 + delta);
+      assert(Math.round(player.speed * 3.6) === 100 + delta);
+      Object.assign(player, { s: 300, side: -2 });
+      for (let i = 0; i < 600; i++) trial.step(1 / 120, throttle);
+      assert(!player.speedTimer && raceCapKph(player) === 100);
+    } else {
+      const frozen = trial.racers.filter((r) => r.frozen);
+      assert(frozen.length === (roll === 0.55 ? 1 : roll === 0.75 ? 9 : 11));
+      assert(frozen.includes(player) === (roll === 0.55));
+      const positions = frozen.map((r) => r.s);
+      for (let i = 0; i < 239; i++) trial.step(1 / 120, throttle);
+      assert(frozen.every((r, i) => r.s === positions[i] && r.speed === 0));
+      for (let i = 0; i < 25; i++) trial.step(1 / 120, throttle);
+      assert(frozen.every((r, i) => !r.frozen && r.s > positions[i]));
+    }
+  }
+  for (const roll of [0.55, 0.65, 0.8, 0.95]) {
+    const trial = race(() => roll);
+    for (let i = 0; i < 361; i++) trial.step(1 / 120, parked);
+    const p = trial.you;
+    Object.assign(p, { s: mystery.s, side: mystery.sides[1], speed: 20 });
+    trial.step(1 / 120, throttle);
+    if (roll === 0.55) {
+      assert(p.ghost === 6);
+      Object.assign(p, { s: hazards[0].s, side: hazards[0].side });
+      trial.step(1 / 120, throttle);
+      assert(!trial.hits[0] && !p.drum);
+      p.s += 10;
+      Object.assign(trial.bots[0], { s: p.s, side: p.side });
+      trial.step(1 / 120, throttle);
+      assert(!trial.hits[0] && !trial.contact);
+    } else if (roll === 0.65) {
+      trial.step(1 / 120, { ...throttle, turn: 1 });
+      assert(p.inverted > 0 && p.steer < 0);
+    } else if (roll === 0.8) {
+      assert(
+        raceCapKph(p) === 115 &&
+          trial.bots.filter((b) => raceCapKph(b) === 85).length === 1,
+      );
+    } else {
+      const speed = p.speed;
+      trial.step(1 / 120, { ...parked, brake: true });
+      assert(p.cornerPro > 0 && speed - p.speed > 0.14);
+    }
+    // Isolate expiry from fresh speed steals by bots arriving at the pickup.
+    trial.items[0].taken.fill(0);
+    for (let i = 0; i < 850; i++) trial.step(1 / 120, parked);
+    assert(
+      !p.ghost &&
+        !p.inverted &&
+        !p.cornerPro &&
+        trial.racers.every((r) => raceCapKph(r) === 100),
+    );
+  }
+  const shared = race(() => 0.8);
+  for (let i = 0; i < 361; i++) shared.step(1 / 120, parked);
+  Object.assign(shared.you, { s: 200, side: 2 });
+  Object.assign(shared.bots[0], { s: mystery.s, side: mystery.sides[1] });
+  shared.step(1 / 120, parked);
+  assert(
+    shared.bots[0].speedDelta === 15 &&
+      shared.you.speedDelta === -15 &&
+      shared.collected === 0 &&
+      shared.items[0].collected === -1,
+  );
+  Object.assign(shared.bots[0], { s: 220 });
+  Object.assign(shared.you, { s: mystery.s, side: mystery.sides[1] });
+  shared.step(1 / 120, parked);
+  assert(shared.collected === 1 && shared.you.speedDelta === 15);
+  collect(mystery);
+  assert(power.you.speedTimer === 5);
+  collect(shield);
+  assert(power.you.shield === 12);
+  Object.assign(power.you, { side: 7.08, heading: 0.65, speed: 24 });
+  advance(1);
+  assert(power.you.impact > 0 && power.you.speed > 23);
+  power.you.speed = 0;
+  advance(1450);
+  assert(!power.you.speedTimer && !power.you.shield);
+  collect(grip);
+  collect(grip);
+  assert(power.you.grip === 8 - 1 / 120 && power.collected === 3);
+  collect(grip, 1);
+  assert(power.you.grip === 8 && power.collected === 4);
+
+  console.log("Passed full ridge clearance and shared ability pickups");
+  let peak = 0;
+  for (let i = 0; i < 85000 && !idle.bots.every((b) => b.done); i++) {
+    idle.step(1 / 120, parked);
+    peak = Math.max(peak, ...idle.bots.map((b) => b.speed));
+  }
+  assert(
+    peak === 100 / 3.6 &&
+      raceCapKph(idle.you) === 100 &&
+      idle.bots.every((b) => b.done),
+  );
+  assert(idle.bots.every((b) => raceCapKph(b) === 100) && idle.position === 12);
+  function ready() {
+    const r = race(() => 0.5);
+    for (let i = 0; i < 361; i++) r.step(1 / 120, { ...throttle, limit: 0 });
+    return r;
+  }
+  for (const c of corners) {
+    const delta = track(c.start + 26).yaw - track(c.start - 1).yaw;
+    assert(Math.abs(delta - (c.sign * Math.PI) / 2) < 1e-6);
+  }
+  assert(Math.abs(track(lapLength - 0.01).x + 0.01) < 1e-6);
+  for (const who of ["you", "bot"] as const) {
+    const game = ready(),
+      r = who === "you" ? game.you : game.bots[0];
+    Object.assign(r, {
+      s: hazards[0].s - 1.9,
+      side: hazards[0].side,
+      speed: 20,
+    });
+    game.step(1 / 120, throttle);
+    assert(
+      !!game.hits[0] && r.drum > 0 && r.speed < 15 && raceCapKph(r) === 100,
+    );
+    const slowed = r.speed;
+    game.step(1 / 120, throttle);
+    // Bots can still be waiting for their starting reaction timer.
+    assert(who === "you" ? r.speed > slowed : r.speed >= slowed - 10.8 / 120);
+  }
+  assert(!ready().hits.some(Boolean));
+  const wall = ready();
+  Object.assign(wall.you, { side: -7.08, heading: -0.65, speed: 24 });
+  wall.step(1 / 120, throttle);
+  assert(wall.you.speed < 24 && raceCapKph(wall.you) === 100);
+  const hit = ready();
+  Object.assign(hit.you, { s: 0, side: 0, speed: 25 });
+  Object.assign(hit.bots[0], { s: 2.5, side: 0, speed: 4 });
+  hit.step(1 / 120, throttle);
+  assert(hit.you.speed < 25 && hit.bots[0].speed < 4);
+  assert(raceCapKph(hit.you) === 100 && raceCapKph(hit.bots[0]) === 100);
+  Object.assign(hit.you, { s: 250, side: -2, heading: 0 });
+  for (let i = 0; i < 550; i++) hit.step(1 / 120, throttle);
+  assert(hit.you.speed === maxSpeed);
+  const scrape = ready();
+  Object.assign(scrape.you, { side: -7.08, heading: -0.65, speed: 6 });
+  scrape.step(1 / 120, throttle);
+  assert(scrape.you.speed < 6 && raceCapKph(scrape.you) === 100);
+  const pileup = ready();
+  Object.assign(pileup.bots[3], { s: 50, side: 0, speed: 25 });
+  Object.assign(pileup.bots[6], { s: 52.5, side: 0, speed: 5 });
+  pileup.step(1 / 120, parked);
+  assert(
+    pileup.bots[3].speed < 25 &&
+      pileup.bots[6].speed < 5 &&
+      pileup.you.speed === 0,
+  );
+  const straight = ready();
+  for (let i = 0; i < 4600; i++) straight.step(1 / 120, throttle);
+  assert(raceCapKph(straight.you) === 100);
+  for (const r of straight.racers)
+    assert(Math.abs(r.side) < halfWidth && r.speed <= raceCapKph(r) / 3.6);
+  const duel = ready();
+  Object.assign(duel.you, { s: finish - 80, speed: maxSpeed });
+  for (let i = 0; i < 500 && !duel.winner; i++) duel.step(1 / 120, throttle);
+  assert(duel.winner === "player" && duel.position === 1);
+  const pack = ready();
+  pack.racers.forEach((r, i) =>
+    Object.assign(r, { s: finish - (i === 0 ? 12 : i * 3), speed: 18 }),
+  );
+  for (let i = 0; i < 120 && !pack.winner; i++) pack.step(1 / 120, throttle);
+  assert(pack.winner === "rival" && pack.position === 4);
+  const result = duel.time;
+  duel.step(1 / 120, throttle);
+  assert(result === duel.time);
+  console.log("Passed race countdown, barriers, rival pace, win and loss");
+}
 function assert(condition: boolean) {
   if (!condition) throw Error("Test failed");
 }

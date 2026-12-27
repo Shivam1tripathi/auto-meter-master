@@ -16,6 +16,7 @@ import {
 import "./fuel.css";
 import "./profile.css";
 import "./pit.css";
+import { racing } from "./racing";
 import {
   ticket as offerCard,
   quoteRide,
@@ -170,7 +171,10 @@ function home() {
   history.replaceState(null, "", location.pathname);
   app.innerHTML =
     '<section id="home"><div class="brand"><h1>AUTO<span>METER</span><small>MASTER</small></h1><div class="tag">Teen Sawari, Ek Auto, Full Jugaad!</div>' +
+    '<div id="modes">' +
     btn("play", "▶ PLAY", "gold") +
+    btn("racingMode", '<span aria-hidden="true"></span>Racing Mode') +
+    "</div>" +
     '<div id="profileStats" aria-label="Driver profile"><span>Cash<b>' +
     rupees(save.cash) +
     "</b></span><span>Rides completed<b>" +
@@ -179,6 +183,7 @@ function home() {
     save.violations +
     "</b></span></div>" +
     "</div></section>";
+  on("racingMode", () => racing(modal, beep));
   on("play", () => {
     const seed = Math.floor(Math.random() * 4294967296);
     // Paint the transition before Three.js builds the city on the main thread.
