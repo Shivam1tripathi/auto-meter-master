@@ -5,6 +5,9 @@ export default async function smoke(p) {
   await p.screenshot({ path: "menu.jpg" });
   if ((await p.locator("#home button").count()) !== 2)
     throw Error("Expected Play and Racing Mode");
+  // Keep software WebGL rendering affordable during the race countdown.
+  const originalSize = p.viewportSize();
+  await p.setViewportSize({ width: 800, height: 500 });
   await p.click("#racingMode");
   await p.waitForSelector("#raceAction");
   if (
@@ -19,6 +22,8 @@ export default async function smoke(p) {
     throw Error("Unexpected race gear control");
   await p.waitForFunction(
     () => Number(document.querySelector("#raceKph").textContent) > 40,
+    undefined,
+    { timeout: 120000 },
   );
   await p.keyboard.up("w");
   await p.keyboard.press("Escape");
@@ -28,6 +33,7 @@ export default async function smoke(p) {
     throw Error("Race restart repeated the same circuit");
   await p.click("#racePause");
   await p.click("#raceExit");
+  await p.setViewportSize(originalSize);
   await p.waitForSelector("#home #play");
   await p.evaluate(() => {
     document.querySelector("#play").click();
