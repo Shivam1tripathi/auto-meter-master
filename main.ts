@@ -16,6 +16,13 @@ import {
 import "./fuel.css";
 import "./profile.css";
 import "./pit.css";
+import {
+  driverName,
+  openProfile,
+  openBoard,
+  startRanked,
+  finishFare,
+} from "./leaderboard";
 import { racing } from "./racing";
 import {
   ticket as offerCard,
@@ -182,7 +189,16 @@ function home() {
     "</b></span><span>Rules broken<b>" +
     save.violations +
     "</b></span></div>" +
-    "</div></section>";
+    "</div>" +
+    btn("driverProfile", "Driver profile") +
+    btn("leaderboard", "🏆 Leaderboard") +
+    "</section>";
+  const profileButton = $("#driverProfile");
+  profileButton.textContent = driverName();
+  profileButton.title = "Edit driver name";
+  profileButton.setAttribute("aria-label", "Edit driver name");
+  on("driverProfile", () => openProfile(save, persist, home));
+  on("leaderboard", openBoard);
   on("racingMode", () => racing(modal, beep));
   on("play", () => {
     const seed = Math.floor(Math.random() * 4294967296);
@@ -1147,6 +1163,7 @@ function start(
     const p = active();
     return p && bayError(p, car) <= 1 ? p : undefined;
   }
+  let fareTicket: ReturnType<typeof startRanked> = null;
   function negotiate(p: (typeof party)[number]) {
     keys.clear();
     car.gear = 0;
@@ -1162,6 +1179,7 @@ function start(
       $("#note").hidden = false;
       p.fare = price;
       p.state = 1;
+      if (free) fareTicket = startRanked();
       transfer = transferAt(p, car, false);
       if (price > deal.offer) say("counter", "Raju");
       message = "Raju · ₹" + price + " pakka! Baithiye, chalte hain.";
@@ -1263,6 +1281,10 @@ function start(
     if (mastered) message += " · ★ " + cities[destination].name + " mastered!";
     booking = undefined;
     record(save, "fares", fare);
+    if (free) {
+      finishFare(fareTicket, fare);
+      fareTicket = null;
+    }
     persist();
     nextStreets(p.b);
     beep(890, 0.35, 1550);

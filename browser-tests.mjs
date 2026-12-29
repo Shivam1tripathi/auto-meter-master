@@ -48,6 +48,18 @@ try {
       const p = await browser.newPage({
         viewport: { width: 1200, height: 760 },
       });
+      // Browser tests never submit scores to a live leaderboard.
+      let driverName = null;
+      await p.route("**/rest/v1/rpc/amm_*", (route) => {
+        const request = route.request();
+        if (request.method() === "OPTIONS")
+          return route.fulfill({ status: 204 });
+        const body = request.postDataJSON();
+        if (request.url().endsWith("amm_top_ten"))
+          return route.fulfill({ json: [] });
+        if (body.action_name === "name") driverName = body.payload.name;
+        return route.fulfill({ json: { name: driverName } });
+      });
       const errors = [];
       p.on("pageerror", (e) => {
         errors.push(e.message);
