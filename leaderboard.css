@@ -1,0 +1,185 @@
+#home #driverProfile,
+#home #leaderboard {
+  position: absolute;
+  right: 3%;
+  top: 4%;
+  background: #10223c;
+  color: #ffda64;
+  border: 2px solid #ffcb3c;
+  padding: 9px 17px;
+  font:
+    800 16px "Baloo 2",
+    sans-serif;
+  border-radius: 25px;
+  box-shadow: 0 4px #081527;
+}
+#standings {
+  background: linear-gradient(145deg, #172e4d, #09162a);
+  color: white;
+  border: 1px solid #4b6483;
+  box-shadow: 0 24px 80px #02091599;
+  text-align: left;
+  width: min(490px, 94vw);
+  padding: 22px;
+  overflow: auto;
+  font:
+    600 15px/1.5 "Segoe UI",
+    sans-serif;
+}
+#standings [hidden] {
+  display: none;
+}
+#standings header,
+.boardTabs,
+#standings .filters {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+#standings h2 {
+  font:
+    800 34px/1.1 "Baloo 2",
+    sans-serif;
+  margin: 2px 0 0;
+  color: white;
+}
+#standings small {
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: #ffd253;
+}
+#standings button,
+#standings input,
+#standings select {
+  color: white;
+  background: #203858;
+  border-radius: 12px;
+  border: 1px solid #456180;
+  box-shadow: none;
+  padding: 10px 12px;
+  margin: 0;
+  font:
+    700 14px "Segoe UI",
+    sans-serif;
+  min-width: 0;
+  max-width: 100%;
+}
+#standings button:hover {
+  border-color: #ffda54;
+}
+#standings #closeBoard {
+  font-size: 24px;
+  line-height: 1;
+}
+#standings .boardTabs {
+  margin: 20px 0 14px;
+}
+#standings .boardTabs button,
+#standings select {
+  flex: 1;
+}
+#standings [aria-pressed="true"],
+#standings form button:first-of-type {
+  background: #ffd046;
+  color: #132440;
+}
+#standings .scoreRow {
+  display: grid;
+  grid-template-columns: 35px 1fr auto;
+  gap: 6px;
+  border-bottom: 1px solid #ffffff19;
+  padding: 12px 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#standings .scoreRow:first-child,
+#standings footer,
+#standings p {
+  color: #b0c8e5;
+  font-size: 13px;
+}
+#standings .scoreRow:nth-child(2) {
+  color: #ffda64;
+}
+#standings .mine {
+  background: #1e515c;
+  color: #8cffe8;
+}
+#standings footer {
+  margin-top: 14px;
+}
+#standings label,
+#standings input {
+  display: block;
+  width: 100%;
+  margin: 6px 0 12px;
+}
+#standings form,
+#standings #cloudActions {
+  margin-bottom: 12px;
+}
+@media (max-width: 700px), (max-height: 520px) {
+  #home #driverProfile,
+  #home #leaderboard {
+    font-size: 13px;
+    padding: 5px 10px;
+    top: 8px;
+    right: 10px;
+  }
+}
+
+#driverForm {
+  margin-top: 16px;
+}
+#standings .nameLine {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 5px;
+}
+#standings .nameLine input {
+  flex: 1;
+  margin: 0;
+}
+#driverStatus,
+.courseName {
+  color: #96cfdf;
+  font-size: 12px;
+}
+#standings details {
+  margin-top: 15px;
+  border-top: 1px solid #ffffff25;
+  padding-top: 10px;
+  overflow-wrap: anywhere;
+}
+#standings summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: #ffda64;
+}
+#standings .scoreRow {
+  align-items: center;
+}
+
+#home #driverProfile {
+  left: 3%;
+  right: auto;
+  max-width: 48%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: white;
+  text-transform: none;
+}
+#home #driverProfile:before {
+  content: "✎";
+  color: #ffcf43;
+  margin-right: 7px;
+}
+@media (max-width: 700px), (max-height: 520px) {
+  #home #driverProfile {
+    left: 10px;
+    max-width: calc(100% - 155px);
+  }
+}

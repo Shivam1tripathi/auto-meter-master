@@ -8,6 +8,7 @@ import {
 } from "./circuit";
 import { raceScene } from "./raceScene";
 import "./racing.css";
+import { startRanked, finishRanked } from "./leaderboard";
 
 const format = (t: number) =>
   Math.floor(t / 60) + ":" + (t % 60).toFixed(2).padStart(5, "0");
@@ -45,6 +46,7 @@ export function racing(
   const lastTrackKey = "amm.lastCircuit";
   let circuit = drawCircuit(localStorage.getItem(lastTrackKey));
   let { race, track, length, corners, hazards } = circuit;
+  let ticket: ReturnType<typeof startRanked> = null;
   let game = race(),
     rivalHitUntil = -Infinity,
     raf = 0,
@@ -150,6 +152,7 @@ export function racing(
     if (host.dataset.state !== "grid") loadTrack(true);
     localStorage.setItem(lastTrackKey, circuit.id);
     game = race();
+    ticket = startRanked(circuit.id);
     rivalHitUntil = -Infinity;
     split = 0;
     carry = 0;
@@ -408,6 +411,12 @@ export function racing(
           game.winner === "player" ? 940 : 90,
         );
         show("result");
+        const finished = game;
+        const info = el("raceInfo");
+        void finishRanked(ticket, game.you.done).then((status) => {
+          if (game === finished && info.isConnected)
+            info.textContent += "\n" + status;
+        });
       }
     }
     last = now;

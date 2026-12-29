@@ -28,6 +28,9 @@ jobs:
       - name: Gameplay, physics, fares and routing
         run: npm test
       - name: Type check and production build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: npm run build
       - name: Chrome scenarios and production smoke test
         run: |

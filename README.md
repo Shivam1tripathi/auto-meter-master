@@ -4,6 +4,14 @@ Teen Sawari, Ek Auto, Full Jugaad!
 
 A local browser game built with TypeScript, Vite and Three.js. Use Node 22.20 or a compatible recent release. Run `npm ci` on a fresh checkout, then `npm run dev`. Open the URL printed by Vite.
 
+## Online leaderboard
+
+Run the SQL migrations under supabase/migrations in filename order for a fresh Supabase project. Copy .env.example to .env.local and set the project URL and publishable key. Use the same two names as repository variables for GitHub Actions builds. Never use a service-role key in a browser.
+
+The browser stores a random driver ID and a private credential in local storage. Clearing site data loses access to this driver and its backup. A new browser starts with a random public nickname. Select the name on the home screen to edit it or manage Free Ride backups. Names can repeat. Unnamed drivers are excluded until they save a name. Manual Free Ride backups never replace leaderboard scores.
+
+Racing Mode shows the ten quickest drivers across all tracks, using one personal best each. Normal Mode shows the ten highest cumulative online fares from completed rides, including bonuses and tips before expenses. Offline runs and pre-existing cash are excluded. Tickets are single-use and the server checks time and amount bounds. The browser reports results, so the boards are intended for casual play. Run node database-test.mjs for the disposable PostgreSQL tests.
+
 ## Play
 - Play starts in Free Ride without an assignment. Use Find ride to choose Local within your city or Intercity between Lucknow and Kanpur. Follow the boulevard east through fictional Sarju Forest to Kanpur. Return rides go west on the same highway. Both cities are also accessible in Free Ride. Press M for the read-only regional map and again to return.
 - At pickup, press 1 to accept the rider's offer or 2 to counter, then 1 to confirm. You can also tap the buttons. Traffic, patience and the clock pause during the conversation, boarding and exit. Audio reactions are reserved for successful bargaining, a close overtake, a sharp lean with a passenger, major damage, traffic fines and rewarding drop-offs. The speaker button mutes their voices and game sounds. Uncollected assignments rotate after 30 seconds of driving. Use the fare controls on the rider card. Audio reactions come from the driver, passengers and nearby drivers according to traffic and trip events.

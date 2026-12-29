@@ -5,15 +5,17 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "tsx test.ts",
+    "test": "tsx test.ts && node database-test.mjs",
     "test:browser": "node browser-tests.mjs",
     "verify": "npm test && npm run build && npm run test:browser"
   },
   "dependencies": {
     "@fontsource/baloo-2": "^5.2.0",
+    "@supabase/supabase-js": "^2.121.0",
     "three": "^0.180.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@types/three": "^0.180.0",
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3",

@@ -3,8 +3,42 @@ export default async function smoke(p) {
   await p.evaluate(() => document.fonts.ready);
   await p.waitForTimeout(650);
   await p.screenshot({ path: "menu.jpg" });
-  if ((await p.locator("#home button").count()) !== 2)
-    throw Error("Expected Play and Racing Mode");
+  const initialNickname = await p.textContent("#driverProfile");
+  const driverId = await p.evaluate(() => localStorage.getItem("amm.driverId"));
+  if (
+    !driverId ||
+    !initialNickname ||
+    initialNickname !==
+      (await p.evaluate(() => localStorage.getItem("amm.driverName")))
+  )
+    throw Error("Missing random driver name");
+  await p.reload();
+  await p.click("#driverProfile");
+  if ((await p.inputValue("#driverName")) !== initialNickname)
+    throw Error("Nickname changed on reload");
+  for (const value of ["Riya", "Riya 2"]) {
+    await p.fill("#driverName", value);
+    await p.click("#saveDriver");
+    await p.waitForFunction(
+      (v) => localStorage.getItem("amm.driverName") === v,
+      value,
+    );
+  }
+  await p.reload();
+  await p.click("#driverProfile");
+  if (
+    (await p.inputValue("#driverName")) !== "Riya 2" ||
+    (await p.evaluate(() => localStorage.getItem("amm.driverId"))) !== driverId
+  )
+    throw Error("Driver changed on reload");
+  await p.click("#closeBoard");
+  await p.click("#leaderboard");
+  if (await p.locator("#standings input").count())
+    throw Error("Leaderboard contains profile editor");
+  await p.click("#normalTab");
+  await p.waitForSelector('#normalTab[aria-pressed="true"]');
+  await p.click("#rankTab");
+  await p.click("#closeBoard");
   // Keep software WebGL rendering affordable during the race countdown.
   const originalSize = p.viewportSize();
   await p.setViewportSize({ width: 800, height: 500 });
