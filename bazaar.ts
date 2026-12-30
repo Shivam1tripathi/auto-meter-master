@@ -270,8 +270,23 @@ export function bazaar(k: number) {
     box(dark, x, 0.26, 2.64, 0.24, 0.31, 0.27);
     box(trim, x, 1.59, 2.64, 0.34, 0.16, 0.32);
   }
-  for (let i = 0; i < 16; i++)
-    box(i % 2 ? accent : trim, (i - 7.5) * 0.37, 1.69, 2.58, 0.37, 0.1, 0.78);
+  for (let i = 0; i < 16; i++) {
+    const x = (i - 7.5) * 0.37;
+    const stripe = i % 2 ? accent : trim;
+    add(
+      new T.BoxGeometry(0.37, 0.048, 0.78).rotateX(0.19),
+      stripe,
+      x,
+      1.716,
+      2.58,
+    );
+    box(stripe, x, 1.597, 2.963, 0.37, 0.13, 0.035);
+  }
+  for (const side of [-1, 1]) {
+    box(dark, side * 2.71, 1.326, 2.514, 0.065, 0.54, 0.42);
+    box(trim, side * 2.71, 1.576, 2.522, 0.109, 0.064, 0.5);
+  }
+
   if (!pink) {
     for (let n = 0; n < 3; n++)
       box(
@@ -295,6 +310,24 @@ export function bazaar(k: number) {
         );
     }
   }
+
+  const stock = (
+    [
+      "jewels",
+      "crafts",
+      "textiles",
+      "kites",
+      "textiles",
+      "paan",
+      "tea",
+      "sitar",
+      "sweets",
+      "crafts",
+      "sweets",
+      "crafts",
+    ] as const
+  )[k];
+  shopCounter(add, 2.25, k, accent, stock, pink ? 0.14 : 0.35);
   if (marble) {
     box(trim, 0, h + 0.3, 0, 5.8, 0.45, 5.4);
     cone(trim, 0, h + 0.88, 0, 1.24, 1.3, 0.8);
@@ -357,4 +390,256 @@ export function bazaar(k: number) {
   details.receiveShadow = true;
   root.add(details);
   return root;
+}
+
+// Coordinates are relative to the shop wall, with +Z towards the street.
+// Feed every element to the existing prototype batch, including the vendor.
+export function shopCounter(
+  add: (
+    geo: T.BufferGeometry,
+    color: string,
+    x: number,
+    y: number,
+    z: number,
+  ) => void,
+  front: number,
+  k: number,
+  accent: string,
+  stock:
+    | "tea"
+    | "sweets"
+    | "textiles"
+    | "spices"
+    | "crafts"
+    | "flowers"
+    | "books"
+    | "jewels"
+    | "kites"
+    | "paan"
+    | "sitar",
+  floor = 0.14,
+) {
+  const wood = ["#78412c", "#56302b", "#763f30", "#543023"][k % 4],
+    gold = "#eab970",
+    dark = "#291e24";
+  const box = (
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+  ) => add(new T.BoxGeometry(w, h, d), c, x, floor + y, front + z);
+  const pot = (
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    r: number,
+    h: number,
+    top = r,
+  ) => add(new T.CylinderGeometry(top, r, h, 8), c, x, floor + y, front + z);
+  const sphere = (
+    c: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+  ) =>
+    add(
+      new T.IcosahedronGeometry(1, 0).scale(w, h, d),
+      c,
+      x,
+      floor + y,
+      front + z,
+    );
+  const fabric = [
+    "#c03a38",
+    "#3a928b",
+    "#eaad39",
+    "#5c4a8e",
+    "#da7644",
+    "#596f33",
+  ];
+  const x = k % 2 ? -0.23 : 0.23;
+  // Fascia, shadow line and inset painted panels.
+  box(wood, 0, 0.198, 0.44, 2.27, 0.54, 0.26);
+  box(dark, 0, 0.048, 0.56, 2.31, 0.09, 0.048);
+  for (const side of [-1, 0, 1]) {
+    box(accent, side * 0.74, 0.26, 0.576, 0.684, 0.285, 0.017);
+    box(gold, side * 0.74, 0.381, 0.586, 0.634, 0.012, 0.01);
+  }
+  box(dark, 0, 0.476, 0.434, 2.38, 0.064, 0.372);
+  box(gold, 0, 0.505, 0.434, 2.39, 0.024, 0.38);
+  // A vendor facing outwards, one hand extended and the other on the counter.
+  const skin = ["#bc7547", "#995532", "#db9664", "#ac643a", "#86472d"][k % 5];
+  const shirt = fabric[(k + 2) % 6];
+  const cap = k % 3 === 1;
+  pot(shirt, x, 0.613, 0.17, 0.123, 0.325, 0.157);
+  box("#f9dfb0", x, 0.61, 0.301, 0.192, 0.22, 0.024);
+  pot(skin, x, 0.795, 0.176, 0.06, 0.109);
+  add(
+    new T.SphereGeometry(1, 8, 6).scale(0.116, 0.143, 0.11),
+    skin,
+    x,
+    floor + 0.92,
+    front + 0.175,
+  );
+  add(
+    new T.SphereGeometry(1, 8, 3, 0, Math.PI * 2, 0, 1.37).scale(
+      0.128,
+      0.125,
+      0.121,
+    ),
+    dark,
+    x,
+    floor + 0.962,
+    front + 0.166,
+  );
+  if (cap) {
+    pot("#fff3ce", x, 1.066, 0.174, 0.135, 0.081, 0.101);
+    pot(shirt, x, 1.044, 0.175, 0.139, 0.018);
+  } else if (k % 3 === 0)
+    sphere(dark, x + 0.016, 0.875, 0.097, 0.113, 0.137, 0.084);
+  else box(dark, x, 0.862, 0.276, 0.092, 0.021, 0.017);
+  for (const side of [-1, 1]) {
+    box(dark, x + side * 0.041, 0.927, 0.279, 0.022, 0.023, 0.013);
+    box(dark, x + side * 0.043, 0.954, 0.277, 0.049, 0.009, 0.013);
+    const end = side === 1 ? 0.437 : 0.376;
+    const sx = x + side * 0.164;
+    add(
+      new T.CylinderGeometry(0.065, 0.049, 0.204, 7).rotateX(-0.53),
+      shirt,
+      sx,
+      floor + 0.657,
+      front + 0.224,
+    );
+    add(
+      new T.CylinderGeometry(0.04, 0.044, end - 0.257, 7).rotateX(Math.PI / 2),
+      skin,
+      sx,
+      floor + 0.564,
+      front + (0.257 + end) / 2,
+    );
+    sphere(skin, sx, 0.556, end, 0.051, 0.04, 0.069);
+  }
+  box(skin, x, 0.899, 0.288, 0.026, 0.031, 0.022);
+  // Wares vary by neighbourhood and storefront, leaving space for the hands.
+  for (const s of [-1, 1]) {
+    const cx = s * 0.788;
+    if (stock === "jewels") {
+      box("#492039", cx, 0.649, 0.41, 0.25, 0.264, 0.114);
+      add(
+        new T.TorusGeometry(0.089, 0.011, 4, 8, Math.PI).rotateZ(Math.PI),
+        gold,
+        cx,
+        floor + 0.75,
+        front + 0.483,
+      );
+      sphere("#ffe725", cx, 0.639, 0.485, 0.028, 0.036, 0.016);
+    } else if (stock === "kites") {
+      box(wood, cx, 0.639, 0.394, 0.024, 0.242, 0.032);
+      add(
+        new T.BoxGeometry(0.284, 0.284, 0.036).rotateZ(Math.PI * 0.25),
+        s < 0 ? "#3894ae" : "#cf472b",
+        cx,
+        floor + 0.764,
+        front + 0.42,
+      );
+      box(gold, cx, 0.764, 0.445, 0.015, 0.39, 0.013);
+      box(gold, cx, 0.764, 0.446, 0.39, 0.016, 0.013);
+    } else if (stock === "paan") {
+      pot(gold, cx, 0.538, 0.435, 0.183, 0.043);
+      for (let i = -1; i <= 1; i++)
+        sphere(
+          i ? "#549635" : "#99c852",
+          cx + i * 0.066,
+          0.62,
+          0.43,
+          0.061,
+          0.093,
+          0.127,
+        );
+    } else if (stock === "sitar") {
+      box(wood, cx, 0.78, 0.425, 0.05, 0.492, 0.06);
+      sphere("#d78840", cx, 0.635, 0.461, 0.126, 0.14, 0.107);
+      box(gold, cx, 0.854, 0.469, 0.014, 0.296, 0.012);
+      box(dark, cx, 0.984, 0.42, 0.103, 0.063, 0.081);
+    } else if (stock === "tea") {
+      if (s === 1) {
+        pot("#b7782e", cx, 0.641, 0.405, 0.132, 0.244, 0.118);
+        pot(gold, cx, 0.784, 0.405, 0.139, 0.043, 0.057);
+        pot(dark, cx, 0.827, 0.405, 0.033, 0.06);
+        box(wood, cx, 0.542, 0.555, 0.16, 0.055, 0.069);
+        box("#e9e2be", cx, 0.676, 0.53, 0.124, 0.095, 0.019);
+      } else
+        for (const i of [-1, 0, 1])
+          pot("#d98751", cx + i * 0.131, 0.581, 0.462, 0.039, 0.128, 0.059);
+    } else if (stock === "sweets" || stock === "spices") {
+      pot("#b9844e", cx, 0.575, 0.447, 0.156, 0.117, 0.172);
+      const food =
+        stock === "spices"
+          ? s < 0
+            ? "#e34d34"
+            : "#efb831"
+          : s < 0
+            ? "#fff0b9"
+            : "#f5a328";
+      if (stock === "spices") pot(food, cx, 0.716, 0.447, 0.169, 0.165, 0.024);
+      else
+        for (let i = -1; i <= 1; i++) {
+          sphere(food, cx + i * 0.101, 0.692, 0.461, 0.066, 0.066, 0.066);
+          if (i < 1)
+            sphere(
+              food,
+              cx + (i + 0.5) * 0.101,
+              0.781,
+              0.461,
+              0.065,
+              0.065,
+              0.065,
+            );
+        }
+    } else if (stock === "textiles" || stock === "books") {
+      for (let i = 0; i < 4; i++) {
+        box(
+          fabric[(k + i + s + 7) % 6],
+          cx + i * 0.008,
+          0.556 + i * 0.078,
+          0.428,
+          0.42,
+          0.076,
+          0.283,
+        );
+        box(
+          stock === "books" ? "#ffebc6" : gold,
+          cx + i * 0.008,
+          0.556 + i * 0.078,
+          0.571,
+          stock === "books" ? 0.38 : 0.047,
+          0.052,
+          0.011,
+        );
+      }
+    } else if (stock === "flowers") {
+      pot("#d99046", cx, 0.641, 0.403, 0.08, 0.247, 0.152);
+      for (let n = -1; n <= 1; n++)
+        sphere(
+          n === 0 ? "#fff3c6" : "#e45565",
+          cx + n * 0.092,
+          0.845 - 0.054 * Math.abs(n),
+          0.414,
+          0.083,
+          0.103,
+          0.101,
+        );
+    } else {
+      pot(s < 0 ? "#3c8198" : "#db9552", cx, 0.622, 0.437, 0.087, 0.21, 0.146);
+      pot(gold, cx, 0.756, 0.437, 0.146, 0.059, 0.068);
+      pot("#e8cba1", cx, 0.822, 0.437, 0.06, 0.081, 0.084);
+    }
+  }
 }

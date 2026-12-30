@@ -449,7 +449,16 @@ import {
   contact,
   barricade,
 } from "./driving";
-import { LANE, HALF_ROAD, AUTO_RADIUS, atStop } from "./road";
+import {
+  LANE,
+  HALF_ROAD,
+  AUTO_RADIUS,
+  atStop,
+  dividerRuns,
+  MEDIAN_HALF,
+  RAIL_INSET,
+  cities,
+} from "./road";
 for (const lane of [-1.5, -0.5, 0.5, 1.5]) {
   const { car, move } = driver();
   car.z = 24 + lane * LANE;
@@ -603,6 +612,22 @@ for (const [kph, expected] of [
       crash.car.otherLoss === expected,
   );
   assert(crash.car.dents[0]!.x > 0 && stopped.dents[1]!.x < 0);
+}
+// A small speed difference should not count as a high speed impact.
+{
+  const sim = driver();
+  sim.car.speed = 25 / 6;
+  const leader = {
+    ...obstacle,
+    damage: 0,
+    stun: 0,
+    velocity: 24 / 6,
+    x: sim.car.x + 1.345,
+    z: sim.car.z,
+    yaw: 0,
+  };
+  sim.move(1 / 60, new Set(["up"]), [leader], -1, new Map());
+  assert(sim.car.speed === 0 && sim.car.damage === 0 && leader.damage === 0);
 }
 const reversing = driver();
 for (let i = 0; i < 1300; i++) {
@@ -961,6 +986,47 @@ for (let t = 0; t < CYCLE; t += 0.25) {
   assert(a.color === "red" || b.color === "red");
   assert(a.seconds >= 1 && signal(l, t + CYCLE).color === a.color);
   if (a.seconds > 1) assert(signal(l, t + 1).seconds === a.seconds - 1);
+}
+import { trafficCap } from "./commute";
+// A queue with a mixture of through and turning drivers should clear on
+// one green. No creeping past the stop line during the preceding red.
+{
+  configureCity(5);
+  const face = lights[0],
+    green = 8 - face.offset;
+  const line = fleet(1, 0).slice(0, 6);
+  line.forEach((v, i) =>
+    Object.assign(v, {
+      x: face.x - 0.92 - i * 1.88,
+      z: face.z - 0.8,
+      yaw: 0,
+      velocity: 0,
+      rush: false,
+      id: i * 3,
+      kind: 0,
+    }),
+  );
+  const observer = { x: 500, z: 100, yaw: 0 };
+  for (let n = -60; n <= 540; n++) {
+    trafficStep(line, 1 / 60, -1, observer, green + n / 60, []);
+    if (n < 0) assert(line[0].x < face.x);
+    if (n === 60) assert(line.every((v) => v.velocity > 0.3));
+  }
+  assert(line.every((v) => v.x > face.x));
+  for (const [kind, city, highway] of [
+    [0, 60, 90],
+    [1, 50, 70],
+    [2, 40, 55],
+  ]) {
+    const v = line[kind];
+    Object.assign(v, { kind, x: 0, z: BLOCK - 0.8 });
+    assert(trafficCap(v) * 6 === city);
+    Object.assign(v, { x: 4 * BLOCK });
+    assert(trafficCap(v) * 6 === highway);
+    Object.assign(v, { x: landmarks[0].x, z: landmarks[0].z });
+    assert(trafficCap(v) * 6 === 40);
+  }
+  console.log("Passed green queue release and vehicle-specific speeds");
 }
 // Both lanes must see the same signal, including from the reverse directions.
 for (let i = 0; i < lights.length; i += 4) {
@@ -1324,7 +1390,15 @@ import { newProfile, record, advanceDay, targetFor, timeText } from "./profile";
       reload.cash === 465,
   );
 }
-import { tank, stations, garages } from "./petrol";
+import {
+  tank,
+  stations,
+  garages,
+  atServiceBay,
+  serviceOffset,
+  forecourtHalfWidth,
+  drivewayDepth,
+} from "./petrol";
 {
   const fuel = tank();
   assert(
@@ -1391,8 +1465,82 @@ console.log(
 );
 for (let scale = 5; scale <= 9; scale++) {
   configureCity(scale);
+  // Sweep the two rounded corners of every median cut on both road axes.
+  for (const { center, row } of cities) {
+    for (const [, end] of dividerRuns(0)) {
+      for (const sign of [-1, 1]) {
+        const offset = sign * (end + 0.8 * AUTO_RADIUS),
+          side = MEDIAN_HALF + 0.8 * AUTO_RADIUS;
+        const x = center * BLOCK,
+          z = row * BLOCK;
+        assert(!contact(x + offset, z + side, -1));
+        assert(!contact(x + BLOCK / 2 + side, z + BLOCK / 2 + offset, -1));
+        assert(contact(x + offset, z, -1) === "divider");
+        assert(
+          contact(x + BLOCK / 2, z + BLOCK / 2 + offset, -1) === "divider",
+        );
+      }
+    }
+  }
+  for (const sign of [-1, 1]) {
+    const edge = HALF_ROAD + RAIL_INSET - AUTO_RADIUS;
+    assert(!contact(4 * BLOCK, BLOCK + sign * (edge - 0.01), -1));
+    assert(contact(4 * BLOCK, BLOCK + sign * (edge + 0.01), -1) === "wall");
+  }
+  for (const kind of [1, 2]) {
+    const sim = driver();
+    const other = {
+      ...bots[0],
+      kind,
+      x: sim.car.x + 2,
+      z: sim.car.z - (kind === 1 ? 0.49 : 0.63),
+      yaw: 0,
+    };
+    for (let i = 0; i < 90; i++)
+      sim.move(1 / 60, new Set(["up"]), [other], -1, new Map());
+    assert(sim.car.damage === 0 && sim.car.x > other.x + 1);
+  }
   assert(garages().length === 10);
-  for (const s of garages()) assert(!contact(s.x, s.z - 2, -1));
+  for (const site of [...garages(), ...stations()]) {
+    const { x, z } = site;
+    const bay = { x, z: z - serviceOffset };
+    assert(!atServiceBay({ x, z: z - 2 }, site) && atServiceBay(bay, site));
+    const rear = z - HALF_ROAD - drivewayDepth + AUTO_RADIUS;
+    assert(!contact(x, rear + 0.01, -1));
+    assert(contact(x, rear - 0.01, -1) === "wall");
+    for (const side of [-1, 1]) {
+      const mouth = x + side * (forecourtHalfWidth() - AUTO_RADIUS * 0.8);
+      assert(!contact(mouth, z - HALF_ROAD + AUTO_RADIUS * 0.8, -1));
+      assert(contact(mouth, z - HALF_ROAD + AUTO_RADIUS * 0.4, -1) === "wall");
+    }
+    // Sweep both approaches, the bay, and the protected curb outside.
+    for (const sign of [-1, 1]) {
+      for (let i = 0; i <= 60; i++) {
+        const t = i / 60;
+        assert(
+          !contact(x + sign * 6 * (1 - t), z - 2 - (serviceOffset - 2) * t, -1),
+        );
+      }
+      assert(
+        contact(x + sign * (forecourtHalfWidth() + 0.5), bay.z, -1) === "wall",
+      );
+    }
+    assert(!contact(x, bay.z - 1.3, -1));
+    assert(contact(x, bay.z - 2.3, -1) === "wall");
+    for (const sign of [-1, 1]) {
+      for (let i = 0; i <= 60; i++) {
+        const t = i / 60;
+        // Pull in at one end, pass the pump, merge at the opposite end.
+        assert(
+          !contact(
+            x + sign * (t * 14 - 7),
+            z - 2 - (serviceOffset - 2) * Math.min(1, t * 3, (1 - t) * 3),
+            -1,
+          ),
+        );
+      }
+    }
+  }
   assert(stations().length === 20);
   for (const mid of [-4, 4]) {
     for (const dir of [-1, 1]) {
@@ -1468,6 +1616,8 @@ for (let scale = 5; scale <= 9; scale++) {
     );
   }
 }
+import { checkTrafficBraking } from "./commute.test";
+checkTrafficBraking();
 configureCity(5);
 const rushHour = fleet(3, 0),
   stationary = driver().car;

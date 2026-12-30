@@ -1,4 +1,36 @@
 import { cities, BLOCK, HALF_ROAD, LOT } from "./road";
+// Service sites keep their road centreline as the address. Both facilities
+// face +Z, with a dedicated pull-in lane behind the north curb.
+export const serviceSetback = 9.5;
+export const serviceOffset = HALF_ROAD + serviceSetback - 6.8;
+export const islandEdge = 4.4 + 0.115 / 2;
+export const drivewayDepth = serviceSetback - islandEdge;
+export type ServiceJob = {
+  kind: "fuel" | "repair";
+  progress: number;
+  cost: number;
+  amount: number;
+};
+export const forecourtHalfWidth = () => (1.5 * LOT) / Math.round(LOT / 6);
+type Point = { x: number; z: number };
+export function atServiceBay(car: Point, site: Point) {
+  return (
+    Math.abs(car.x - site.x) <= forecourtHalfWidth() / 3 &&
+    Math.abs(car.z - site.z + serviceOffset) <= 0.9
+  );
+}
+export function insideDriveway(
+  x: number,
+  z: number,
+  site: Point,
+  radius: number,
+) {
+  const depth = site.z - z - HALF_ROAD;
+  if (depth < -radius || depth > drivewayDepth - radius) return false;
+  // The sidewalk ends at the curb, so a tyre can arc around the exposed corner.
+  const margin = forecourtHalfWidth() - Math.abs(x - site.x);
+  return margin >= 0 && Math.hypot(margin, Math.min(0, depth)) >= radius;
+}
 export const capacity = 4.2,
   price = 50,
   delivery = 75;

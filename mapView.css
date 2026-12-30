@@ -6,7 +6,7 @@
 #ride[data-view="map"] #overlay:active {
   cursor: grabbing;
 }
-#ride[data-view="map"] :is(#alerts, #pumpPanel, #repair) {
+#ride[data-view="map"] :is(#alerts, #pumpPanel, #workPanel, #serviceStatus) {
   display: none;
 }
 #ride[data-view="map"]:has(#mapTools:not([hidden])) #middle {

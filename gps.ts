@@ -1,6 +1,6 @@
 import { cities, links, cityId, BLOCK, landmarks, zoneRadius } from "./road";
 import { boundary, barricade, type Vehicle } from "./driving";
-import { stations, garages } from "./petrol";
+import { stations, garages, serviceOffset } from "./petrol";
 import { turnCue } from "./dispatch";
 
 export function navigation(
@@ -210,7 +210,7 @@ export function navigation(
     circle(a, b, 6, "#0a2834");
   }
   for (const s of [...stations(), ...garages()]) {
-    const [x, y] = project(s.x, s.z - 7);
+    const [x, y] = project(s.x, s.z - serviceOffset);
     if (
       x < 16 ||
       x > 504 ||

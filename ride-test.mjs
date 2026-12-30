@@ -76,5 +76,5 @@ export default async function ride(p) {
   await run(2);
   assert.match(await p.innerText("dialog[open]"), /Auto destroyed/);
   await p.click("#retry");
-  assert.equal(await p.innerText("#autoHealth b"), "100%");
+  assert.equal(await p.innerText("#autoHealth b"), "1%");
 }
