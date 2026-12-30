@@ -1,19 +1,20 @@
+import { shopCounter } from "./bazaar";
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 const brands = [
   "GOMTI  ONE",
   "URBAN  CHAI",
-  "NORTH  PLAZA",
+  "NORTH BOOKS",
   "RIVER  BANK",
   "KAPOOR  &  CO",
-  "METRO  MART",
+  "METRO MITHAI",
   "SAFFRON",
   "CITY  CARE +",
-  "STUDIO  09",
+  "BLOOM FLORIST",
   "NAWABI",
   "THE  ARCADE",
-  "AVENUE",
+  "AVENUE CHAI",
 ];
 const accents = [
   "#1e4759",
@@ -121,81 +122,114 @@ export function tower(k: number) {
   const heritage = k % 3 !== 2;
   const floors = heritage ? 2 : [5, 2, 6, 4, 3, 4, 2, 4, 5, 3, 5, 3][k],
     h = heritage ? 5.65 + (k % 3) * 0.55 : floors * 1.46 + 2.2;
-  const facade = document.createElement("canvas");
-  facade.width = 768;
-  facade.height = floors * 192 + 288;
-  const ctx = facade.getContext("2d")!;
   let seed = k + 36;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  function rect(
-    c: string | CanvasGradient,
-    x: number,
-    y: number,
-    w: number,
-    d: number,
-  ) {
-    ctx.fillStyle = c;
-    ctx.fillRect(x, y, w, d);
-  }
-  const glass = ctx.createLinearGradient(0, 0, 100, facade.height);
-  glass.addColorStop(
-    0,
-    ["#73c5c9", "#b3d5ed", "#7395c1", "#cfaa91"][Math.floor(k / 3)],
-  );
-  glass.addColorStop(0.72, "#415e70");
-  glass.addColorStop(1, "#192a37");
-  rect(glass, 0, 0, 768, facade.height);
-  for (let j = 0; j <= floors; j++) {
-    const y = 192 * j;
-    for (let i = 0; i < 12; i++) {
-      const x = 64 * i;
-      rect(rand() > 0.5 ? "#0e1c2735" : "#fff9e514", x, y, 64, 192);
-      rect("#111f29", x, y, 4, 192);
-      rect("#abc0c9", x + 4, y, 1.5, 192);
-      if (j < floors && rand() < 0.48)
-        rect(
-          rand() > 0.7 ? "#ffe0a88c" : "#f3e9d83b",
-          x + 5,
-          y,
-          59,
-          12 + rand() * 100,
-        );
-      if (j === floors)
-        for (let n = 0; n < 8; n++)
-          rect(
-            rand() > 0.5 ? "#e9c99466" : "#8fadbd40",
-            x + 7 + rand() * 36,
-            y + 124 + rand() * 150,
-            rand() * 20,
-            14 + rand() * 45,
-          );
+  function glassFacade() {
+    const facade = document.createElement("canvas");
+    facade.width = 768;
+    facade.height = floors * 192 + 288;
+    const ctx = facade.getContext("2d")!;
+
+    function rect(
+      c: string | CanvasGradient,
+      x: number,
+      y: number,
+      w: number,
+      d: number,
+    ) {
+      ctx.fillStyle = c;
+      ctx.fillRect(x, y, w, d);
     }
-    rect("#101e30aa", 0, y, 768, 24);
-    rect("#e6f9ff70", 0, y + 27, 768, 2);
-    rect("#203342", 0, y + 144, 768, 5);
+    const glass = ctx.createLinearGradient(0, 0, 100, facade.height);
+    glass.addColorStop(
+      0,
+      ["#73c5c9", "#b3d5ed", "#7395c1", "#cfaa91"][Math.floor(k / 3)],
+    );
+    glass.addColorStop(0.72, "#415e70");
+    glass.addColorStop(1, "#192a37");
+    rect(glass, 0, 0, 768, facade.height);
+    for (let j = 0; j <= floors; j++) {
+      const y = 192 * j;
+      for (let i = 0; i < 12; i++) {
+        const x = 64 * i;
+        rect(rand() > 0.5 ? "#0e1c2735" : "#fff9e514", x, y, 64, 192);
+        rect("#111f29", x, y, 4, j === floors ? 288 : 192);
+        rect("#abc0c9", x + 4, y, 1.5, 192);
+        if (j < floors && rand() < 0.48)
+          rect(
+            rand() > 0.7 ? "#ffe0a88c" : "#f3e9d83b",
+            x + 5,
+            y,
+            59,
+            12 + rand() * 100,
+          );
+        if (j === floors)
+          for (let n = 0; n < 8; n++)
+            rect(
+              rand() > 0.5 ? "#e9c99466" : "#8fadbd40",
+              x + 7 + rand() * 36,
+              y + 124 + rand() * 150,
+              rand() * 20,
+              14 + rand() * 45,
+            );
+      }
+
+      // Soft overhang shadows and reflected rooflines baked into the glass.
+      const shade = ctx.createLinearGradient(0, y, 0, y + 70);
+      shade.addColorStop(0, "#091624d6");
+      shade.addColorStop(1, "#09162400");
+      rect(shade, 0, y, 768, 70);
+      if (j < floors) {
+        for (let pane = 0; pane < 6; pane++) {
+          const x = 128 * pane;
+          const height = 22 + ((pane * 43 + k * 19) % 57);
+          rect("#17273832", x, y + 192 - height, 128, height);
+          rect("#18253636", x + 17, y + 181 - height, 36, 11);
+          for (let u = 0; u < 4; u++)
+            rect("#ffebbf47", x + 8 + u * 30, y + 201 - height, 14, 5);
+        }
+      }
+      rect("#101e30aa", 0, y, 768, 24);
+      rect("#e6f9ff70", 0, y + 27, 768, 2);
+      rect("#203342", 0, y + 144, 768, 5);
+    }
+    for (let i = 0; i < 18; i++) {
+      const x = rand() * 800,
+        y = rand() * facade.height;
+      ctx.fillStyle = "#fff2da0d";
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 60, y);
+      ctx.lineTo(x - 240, y + 520);
+      ctx.lineTo(x - 300, y + 520);
+      ctx.fill();
+    }
+    const sy = floors * 192;
+    rect(accents[k % 6], 0, sy, 768, 84);
+    rect("#ffe4ab", 0, sy + 80, 768, 3);
+    ctx.font = "bold 43px Segoe UI,Arial";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fff8e6";
+    ctx.fillText(brands[k], 384, sy + 58);
+    for (const x of [288, 384, 480]) rect("#e2cdaab0", x, sy + 92, 5, 196);
+    const canopy = ctx.createLinearGradient(0, sy + 84, 0, sy + 152);
+    canopy.addColorStop(0, "#070e1ce3");
+    canopy.addColorStop(1, "#070e1c00");
+    rect(canopy, 0, sy + 84, 768, 68);
+    for (const x of [316, 413]) {
+      rect("#141d26", x, sy + 95, 40, 4);
+      rect("#ffdf9b", x, sy + 99, 40, 3);
+    }
+    for (const x of [369, 393]) {
+      rect("#141f2e", x, sy + 180, 8, 43);
+      rect("#e6d5b0", x + 1, sy + 178, 4, 41);
+    }
+    rect("#122131", 0, sy + 277, 768, 11);
+    const map = new T.CanvasTexture(facade);
+    map.colorSpace = T.SRGBColorSpace;
+    map.anisotropy = 8;
+    return map;
   }
-  for (let i = 0; i < 18; i++) {
-    const x = rand() * 800,
-      y = rand() * facade.height;
-    ctx.fillStyle = "#fff2da0d";
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + 60, y);
-    ctx.lineTo(x - 240, y + 520);
-    ctx.lineTo(x - 300, y + 520);
-    ctx.fill();
-  }
-  const sy = floors * 192;
-  rect(accents[k % 6], 0, sy, 768, 84);
-  rect("#ffe4ab", 0, sy + 80, 768, 3);
-  ctx.font = "bold 43px Segoe UI,Arial";
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#fff8e6";
-  ctx.fillText(brands[k], 384, sy + 58);
-  for (const x of [288, 384, 480]) rect("#e2cdaab0", x, sy + 92, 5, 196);
-  const map = new T.CanvasTexture(facade);
-  map.colorSpace = T.SRGBColorSpace;
-  map.anisotropy = 8;
   const geo = new T.BoxGeometry(
     heritage ? 5.75 : 4.95,
     h,
@@ -226,7 +260,11 @@ export function tower(k: number) {
           emissiveMap: bazaar,
           emissive: 0x77716a,
         })
-      : new T.MeshStandardMaterial({ map, roughness: 0.32, metalness: 0.15 }),
+      : new T.MeshStandardMaterial({
+          map: glassFacade(),
+          roughness: 0.32,
+          metalness: 0.15,
+        }),
   );
   shell.position.y = h / 2 + 0.1;
   shell.castShadow = shell.receiveShadow = true;
@@ -281,21 +319,44 @@ export function tower(k: number) {
         -0.72,
       );
     }
+    // One continuous run of canvas strips, without overlapping box faces.
     for (let j = -9; j <= 9; j++) {
       const fabric = ["#d84632", "#eca12e", "#b71c2b", "#336797"][k % 4];
       const color = j % 2 ? "#fff2c6" : fabric;
       const y = h * [0.306, 0.375, 0.365, 0.4][k % 4];
       add(
-        new T.BoxGeometry(0.245, 0.05, 0.68).rotateX(0.35),
+        new T.PlaneGeometry(0.244, 0.68).rotateX(0.35 - Math.PI * 0.5),
         color,
         j * 0.244,
         y,
         3.15,
       );
-      box(color, j * 0.244, y - 0.17, 3.46, 0.245, 0.113, 0.052);
+      add(
+        new T.PlaneGeometry(0.244, 0.136),
+        color,
+        j * 0.244,
+        y - 0.183,
+        3.469,
+      );
+      add(
+        new T.PlaneGeometry(0.244, 0.68).rotateX(0.35 + Math.PI * 0.5),
+        j % 2 ? "#c8ad83" : ["#9b3526", "#b37728", "#7c232c", "#264864"][k % 4],
+        j * 0.244,
+        y - 0.005,
+        3.15,
+      );
     }
     for (const s of [-1, 1]) {
       const x = s * 2.48;
+      const top = h * [0.306, 0.375, 0.365, 0.4][k % 4];
+      add(
+        new T.BoxGeometry(0.04, 0.04, 0.68).rotateX(-0.52),
+        "#51433c",
+        s * 2.23,
+        top - 0.32,
+        3.145,
+      );
+      box("#413733", s * 2.23, top - 0.43, 2.89, 0.1, 0.21, 0.06);
       add(
         new T.CylinderGeometry(0.18, 0.125, 0.36, 9),
         "#c15a32",
@@ -360,6 +421,34 @@ export function tower(k: number) {
         box("#34414c", x, 3.46, z + 0.42, 0.075, 0.068, 0.94);
         box("#ffefbd", x, 3.418, z + 0.74, 0.12, 0.03, 0.43);
       }
+    }
+  }
+
+  if (heritage) {
+    const stock = (["tea", "sweets", "textiles", "spices"] as const)[k % 4];
+    shopCounter(add, 2.875, k, accents[k % 6], stock);
+    // Projecting carved balcony rails align with the painted upper storeys.
+    for (const ratio of [0.42, 0.7]) {
+      const y = h * ratio + 0.145;
+      for (const side of [-1, 1]) {
+        const x = side * 1.668;
+        box("#ffe1ad", x, y, 3.028, 1.54, 0.102, 0.343);
+        box("#724030", x, y + 0.273, 3.166, 1.52, 0.041, 0.052);
+        for (let i = -3; i <= 3; i++)
+          box("#ffe1ad", x + i * 0.235, y + 0.14, 3.155, 0.051, 0.25, 0.044);
+      }
+    }
+  } else {
+    const stock = (["books", "sweets", "flowers", "tea"] as const)[
+      Math.floor(k / 3)
+    ];
+    const color = accents[k % 6];
+    shopCounter(add, 2.475, k, color, stock);
+    box(color, 0, 1.594, 2.756, 4.61, 0.083, 0.641);
+    box("#fff1bf", 0, 1.545, 3.068, 4.61, 0.037, 0.044);
+    for (const side of [-1, 1]) {
+      box(trim, side * 1.965, 0.843, 2.582, 0.115, 1.46, 0.19);
+      box("#233544", side * 1.965, 0.179, 2.592, 0.171, 0.166, 0.224);
     }
   }
   const detail = new T.Mesh(

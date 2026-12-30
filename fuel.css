@@ -75,12 +75,44 @@
     transform: translateY(-6px);
   }
 }
-#ride #repair {
+#workPanel,
+#serviceStatus {
   position: absolute;
+  bottom: 6%;
+  background: #0b1c30f7;
+  color: #fff;
+  padding: 9px;
+  border: 1px solid #ffffff38;
+  box-shadow: 0 6px 22px #0004;
+  border-radius: 16px;
+  text-align: center;
+
   left: 50%;
   transform: translateX(-50%);
   z-index: 7;
   pointer-events: auto;
+}
+#serviceStatus {
+  bottom: auto;
+  top: 5%;
+  pointer-events: none;
+  padding: 10px 22px;
+}
+#serviceStatus progress,
+#repairQuote input {
+  display: block;
+  width: min(250px, 56vw);
+  margin: 6px auto;
+  accent-color: #63dcff;
+}
+#serviceStatus progress {
+  height: 6px;
+}
+#repairQuote input {
+  height: 30px;
+}
+#ride #repair {
+  width: 100%;
   color: #08243c;
   background: #63dcff;
   border: 1px solid #acf1ff;
@@ -138,6 +170,13 @@
   font-weight: 800;
   box-shadow: 0 4px 18px #0003;
 }
+#fuelAdvance {
+  background:#ffce50;
+  color:#102335;
+  max-width:72vw;
+  white-space:normal;
+}
+#ride #repair:disabled,
 #refuel:disabled {
   background: #102335;
   color: white;
@@ -165,12 +204,31 @@
     padding: 5px 9px;
   }
 }
+/* Leave the vehicle and bottom gauges visible when estimating service. */
+#pumpPanel,
+#workPanel {
+  top: 4%;
+  bottom: auto;
+  left: auto;
+  right: 2%;
+  transform: none;
+}
+#board:has(#workPanel:not([hidden])) #pumpPanel {
+  top: calc(4% + 145px);
+}
 @media (max-width: 650px) {
   #alerts {
     top: 22%;
     width: 75%;
   }
-  #pumpPanel {
-    bottom: 34%;
+  #pumpPanel,
+  #workPanel {
+    top: 12%;
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  #board:has(#workPanel:not([hidden])) #pumpPanel {
+    top: calc(12% + 132px);
   }
 }

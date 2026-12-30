@@ -2,7 +2,9 @@ import { bazaar } from "./bazaar";
 import { cities, highway, links, cityId } from "./road";
 import { forestRoad } from "./forest";
 import { signs, skyline } from "./finish";
-import { stations, garages } from "./petrol";
+import { stations, garages, forecourtHalfWidth } from "./petrol";
+import { serviceCrew, serviceLift } from "./serviceCrew";
+import { serviceSetback, type ServiceJob } from "./petrol";
 import { serviceStation } from "./pump";
 import { routeArrows } from "./arrows";
 import { tower, sky, civicBuilding } from "./district";
@@ -142,7 +144,7 @@ export function city() {
     m.castShadow = m.receiveShadow = true;
     return m;
   }
-  // Fine asphalt grain, double centre lines and broken lane dividers.
+  // Tile aggregate at a constant physical scale across all five cities.
   const surface = document.createElement("canvas");
   surface.width = surface.height = 512;
   const brush = surface.getContext("2d")!,
@@ -150,28 +152,129 @@ export function city() {
   let seed = 31;
   for (let i = 0; i < pixels.data.length; i += 4) {
     seed = (seed * 16807) % 2147483647;
-    const gray = 77 + (seed % 26);
-    pixels.data.set([gray, gray + 1, gray + 6, 255], i);
+    const gray = 64 + (seed % 42);
+    pixels.data[i] = gray;
+    pixels.data[i + 1] = gray + 1;
+    pixels.data[i + 2] = gray + 4;
+    pixels.data[i + 3] = 255;
   }
   brush.putImageData(pixels, 0, 0);
+  // Layer larger patches to break up the uniform grain without a second map.
+  brush.globalAlpha = 0.18;
+  for (const tile of [32, 128]) {
+    const patch = document.createElement("canvas");
+    patch.width = patch.height = tile;
+    patch.getContext("2d")!.putImageData(pixels, 0, 0);
+    brush.drawImage(patch, 0, 0, 512, 512);
+  }
   const asphalt = new T.CanvasTexture(surface);
   asphalt.wrapS = asphalt.wrapT = T.RepeatWrapping;
-  asphalt.repeat.set((153 * BLOCK) / 24, (45 * BLOCK) / 24);
+  asphalt.repeat.set((26 * BLOCK) / 6, (24 * BLOCK) / 6);
   asphalt.colorSpace = T.SRGBColorSpace;
   asphalt.anisotropy = 4;
+  const pavement = new T.MeshStandardMaterial({
+    map: asphalt,
+    roughness: 0.94,
+  });
+  // Darken the wheel paths and curb seams in the existing ground pass.
+  pavement.onBeforeCompile = (shader) => {
+    shader.uniforms.blockSize = { value: BLOCK };
+    shader.fragmentShader =
+      "uniform float blockSize;\n" +
+      shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+      vec2 grid=abs(fract(vMapUv*6.0/blockSize+vec2(0.,.5))-.5)*blockSize;
+      float offset=min(grid.x,grid.y);
+      float wheel=abs(abs(mod(offset,1.6)-.8)-.29);
+      float wear=(1.-smoothstep(.025,.20,wheel))*smoothstep(3.2,4.8,max(grid.x,grid.y));
+      float edge=1.-smoothstep(0.,.32,abs(offset-3.2));
+      diffuseColor.rgb*=1.-.105*wear-.24*edge-.18*(1.-smoothstep(.1,.37,offset));`,
+      );
+  };
   const ground = new T.Mesh(
     new T.PlaneGeometry(26 * BLOCK, 24 * BLOCK),
-    new T.MeshStandardMaterial({ map: asphalt, roughness: 1 }),
+    pavement,
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   ground.position.x = 0;
   scene.add(ground);
   const forests = links.map((link) => forestRoad(scene, link));
-  // Reuse the two street meshes across the grid. Leave stop lines and zebras clear.
-  function streetSegment(gap: number) {
+  const walkway = 1.25;
+  const services = [...stations(), ...garages()];
+  // Bake each curb layout once. Entry gaps match the driveable forecourt.
+  function sidewalk(
+    side: number,
+    start: number,
+    end: number,
+    vertical: boolean,
+  ) {
+    if (end <= start) return;
+    const curbCount = Math.ceil((end - start) / 1.1);
+    const step = (end - start) / curbCount;
+    box(
+      "#ede5c9",
+      (start + end) / 2,
+      0.008,
+      side * (HALF_ROAD - 0.095),
+      end - start,
+      0.005,
+      0.045,
+    );
+    for (let j = 0; j < curbCount; j++)
+      box(
+        j % 2 ? "#38393b" : "#e4ae39",
+        start + step * (j + 0.5),
+        0.05,
+        side * HALF_ROAD,
+        step,
+        0.1,
+        0.06,
+      );
+    // Horizontal paving includes the corners shared with the cross streets.
+    const left = start + (vertical ? walkway : 0),
+      right = end - (vertical ? walkway : 0);
+    const center = side * (HALF_ROAD + walkway / 2);
+    box(
+      "#938774",
+      (left + right) / 2,
+      0.046,
+      center,
+      right - left,
+      0.092,
+      walkway,
+    );
+    const tiles = Math.ceil((right - left) / 0.85),
+      width = (right - left) / tiles;
+    for (let i = 0; i < tiles; i++) {
+      const slab = new T.PlaneGeometry(width - 0.012, walkway - 0.035).rotateX(
+        -Math.PI / 2,
+      );
+      shape(
+        slab,
+        ["#d9c4a8", "#cfbca5", "#dbc9b0", "#d5c1aa"][i % 4],
+        left + (i + 0.5) * width,
+        0.1,
+        center,
+      );
+    }
+    box(
+      "#e5b958",
+      (left + right) / 2,
+      0.104,
+      side * (HALF_ROAD + 0.24),
+      right - left,
+      0.005,
+      0.115,
+    );
+  }
+  function streetSegment(gap: number, vertical = false, entry?: number) {
     for (const side of [-1, 1]) {
-      box("#fff5cb", 0, 0.008, side * (HALF_ROAD - 0.095), LOT, 0.005, 0.045);
+      if (side === -1 && entry !== undefined) {
+        sidewalk(side, -LOT / 2, entry - forecourtHalfWidth(), false);
+        sidewalk(side, entry + forecourtHalfWidth(), LOT / 2, false);
+      } else sidewalk(side, -LOT / 2, LOT / 2, vertical);
       for (const edge of [-1, 1]) {
         const x = edge * (BLOCK / 2 - BUMP_DISTANCE);
         for (let i = -6; i <= 6; i++) {
@@ -211,15 +314,6 @@ export function city() {
       for (let j = 0; j < n; j++) {
         const u = ((j + 0.5) / n - 0.5) * LOT;
         box("#fffdf2", u, 0.008, side * LANE, 0.53, 0.005, 0.052);
-        box(
-          j % 2 ? "#35363a" : "#ebbf48",
-          u,
-          0.05,
-          side * HALF_ROAD,
-          LOT / n,
-          0.1,
-          0.06,
-        );
       }
       for (const [start, end] of dividerRuns(gap)) {
         const count = Math.ceil((end - start) / 1.15);
@@ -264,9 +358,18 @@ export function city() {
     return bake();
   }
   signs()(scene);
-  const segments = [streetSegment(0), streetSegment(CROSSING_GAP)];
+  const segments = new Map<string, ReturnType<typeof streetSegment>>();
+  function segment(gap: number, vertical: boolean, entry?: number) {
+    const key = [gap, vertical, entry?.toFixed(3)].join("/");
+    let m = segments.get(key);
+    if (!m) {
+      m = streetSegment(gap, vertical, entry);
+      segments.set(key, m);
+    }
+    return m;
+  }
   // End the two approach meshes at the forest guardrails.
-  const approach = segments[0].clone();
+  const approach = segment(0, false).clone();
   approach.geometry = approach.geometry.clone();
   const positions = approach.geometry.getAttribute("position");
   for (let i = 0; i < positions.count; i++)
@@ -278,8 +381,17 @@ export function city() {
           const a = (center + i) * BLOCK,
             b = (row + j) * BLOCK;
           const link = highway(a, b);
+          const service = horizontal
+            ? services.find((s) => s.z === b && Math.abs(s.x - a) < BLOCK / 2)
+            : undefined;
           const m = (
-            link ? approach : segments[medianGap(a, b, horizontal) ? 1 : 0]
+            link
+              ? approach
+              : segment(
+                  medianGap(a, b, horizontal),
+                  !horizontal,
+                  service ? service.x - a : undefined,
+                )
           ).clone();
           m.rotation.y = horizontal ? 0 : -Math.PI / 2;
           if (link && (horizontal ? a : b) > link.center * BLOCK)
@@ -329,16 +441,60 @@ export function city() {
     span = LOT / tiles;
   const school = civicBuilding(true, span),
     hospital = civicBuilding(false, span);
-  const pump = serviceStation(span),
-    garage = serviceStation(span, true);
-  const campuses = [...landmarks, ...stations(), ...garages()].map((site) => {
-    const x = site.x - (site.horizontal ? 0 : HALF_ROAD + span / 2);
-    const z = site.z - (site.horizontal ? HALF_ROAD + span / 2 : 0);
+  const crew = serviceCrew();
+  const lamp = new T.PointLight(0xffdb9d, 0, 8, 1.6);
+  scene.add(crew.root, lamp);
+  const forecourts = cities.map((_, i) => [
+    serviceStation(span, false, i),
+    serviceStation(span, true, i),
+  ]);
+  // Shared concrete pavers, drainage grate and worn tyre trails, in one draw per site.
+  const apron = document.createElement("canvas");
+  apron.width = 1024;
+  apron.height = 768;
+  const pen = apron.getContext("2d")!;
+  pen.fillStyle = "#8a837d";
+  pen.fillRect(0, 0, 1024, 768);
+  for (let row = 0; row < 32; row++)
+    for (let j = -1; j < 22; j++) {
+      pen.fillStyle = ["#b6aea3", "#bfb8ae", "#b3ada6", "#bcb4ab"][
+        (row * 7 + j * j + row * j + 100) % 4
+      ];
+      pen.fillRect(j * 48 + (row % 2) * 24, 24 * row, 47, 23);
+    }
+  for (const y of [580, 635]) {
+    const trail = pen.createLinearGradient(0, y - 10, 0, y + 10);
+    trail.addColorStop(0, "#322a2600");
+    trail.addColorStop(0.5, "#322a2624");
+    trail.addColorStop(1, "#322a2600");
+    pen.fillStyle = trail;
+    pen.fillRect(0, y - 10, 1024, 20);
+  }
+  pen.fillStyle = "#514e4b";
+  pen.fillRect(0, 746, 1024, 12);
+  pen.fillStyle = "#948f86";
+  for (let j = 0; j < 1024; j += 6) pen.fillRect(j, 747, 3, 10);
+  const paving = new T.CanvasTexture(apron);
+  paving.colorSpace = T.SRGBColorSpace;
+  paving.anisotropy = 4;
+  const pad = new T.Mesh(
+    new T.PlaneGeometry(18, 13).rotateX(-Math.PI / 2),
+    new T.MeshStandardMaterial({ map: paving }),
+  );
+  pad.position.set(0, 0.009, 3);
+  pad.receiveShadow = true;
+  for (const pair of forecourts)
+    for (const model of pair) model.add(pad.clone());
+  const campuses = [...landmarks, ...services].map((site) => {
+    const service = site.name === "Repair" || site.name === "Petrol";
+    const setback = HALF_ROAD + (service ? serviceSetback : span / 2 + walkway);
+    const x = site.x - (site.horizontal ? 0 : setback);
+    const z = site.z - (site.horizontal ? setback : 0);
     const building = (
       site.name === "Repair"
-        ? garage
+        ? forecourts[cityId(x, z)][1]
         : site.name === "Petrol"
-          ? pump
+          ? forecourts[cityId(x, z)][0]
           : site.name === "School"
             ? school
             : hospital
@@ -346,7 +502,11 @@ export function city() {
     building.position.set(x, 0, z);
     building.rotation.y = site.horizontal ? 0 : Math.PI / 2;
     scene.add(building);
-    return { x, z, site, building };
+    // Keep the original footprint when excluding shop tiles. The setback
+    // moves only the visible front of the campus or service station.
+    const tileX = site.x - (site.horizontal ? 0 : HALF_ROAD + span / 2);
+    const tileZ = site.z - (site.horizontal ? HALF_ROAD + span / 2 : 0);
+    return { x, z, tileX, tileZ, site, building };
   });
   const shops = Array.from({ length: blocks.length }, () => [] as T.Group[]);
   const overview = new T.Group();
@@ -359,6 +519,35 @@ export function city() {
       overview.add(m);
     }
   scene.add(overview);
+  // Sweep the camera arm through the actual nearby building footprints. The
+  // bounds follow the recycled facades, including the gaps at service sites.
+  const cameraWalls: T.Box3[] = [];
+  let wallCount = 0;
+  function wall(x: number, z: number, w: number, d: number) {
+    const bounds = (cameraWalls[wallCount] ??= new T.Box3());
+    bounds.min.set(x - w, 0, z - d);
+    bounds.max.set(x + w, 6, z + d);
+    wallCount++;
+  }
+  const arm = new T.Ray(),
+    wallHit = new T.Vector3();
+  function cameraReach(x: number, z: number, angle: number, d: number) {
+    arm.origin.set(x, 1, z);
+    arm.direction.set(Math.cos(angle), 0, Math.sin(angle));
+    for (let i = 0; i < wallCount; i++) {
+      const bounds = cameraWalls[i];
+      if (arm.intersectBox(bounds, wallHit)) {
+        const hit = arm.origin.distanceTo(wallHit);
+        d = Math.min(d, Math.max(0.1, hit - 0.1));
+      }
+    }
+    return d;
+  }
+  const gates = [
+    [-1.5 * BLOCK - START_APPROACH + 23, BLOCK],
+    [0.5 * BLOCK + 34, 0],
+    [-0.5 * BLOCK - 34, -BLOCK],
+  ];
   let lastA = Infinity,
     lastB = Infinity;
   function facades(a: number, b: number, street: boolean) {
@@ -372,6 +561,16 @@ export function city() {
     lastA = a;
     lastB = b;
     overview.visible = !street;
+    wallCount = 0;
+    for (const c of campuses) {
+      if (Math.abs(c.x - a) > 18 || Math.abs(c.z - b) > 18) continue;
+      if (c.site.name === "Petrol" || c.site.name === "Repair")
+        wall(c.x, c.z, forecourtHalfWidth(), 4.5);
+      else if (c.site.horizontal) wall(c.x, c.z, span * 1.5, span / 2 + 0.54);
+      else wall(c.x, c.z, span / 2 + 0.54, span * 1.5);
+    }
+    for (const [x, z] of gates)
+      for (const side of [-1, 1]) wall(x, z + side * 3.39, 0.39, 0.34);
     const used = blocks.map(() => 0);
     if (street)
       for (
@@ -396,9 +595,9 @@ export function city() {
               if (
                 campuses.some(
                   (c) =>
-                    Math.abs(c.x - x) <
+                    Math.abs(c.tileX - x) <
                       span * (c.site.horizontal ? 1.45 : 0.45) &&
-                    Math.abs(c.z - z) <
+                    Math.abs(c.tileZ - z) <
                       span * (c.site.horizontal ? 0.45 : 1.45),
                 )
               )
@@ -437,7 +636,16 @@ export function city() {
                 scene.add(m);
                 shops[k].push(m);
               }
-              m.position.set(x, 0, z);
+              // Trim street-facing edges, leaving the facade grid and doorways aligned.
+              const edgeX = u === 0 ? 1 : u === tiles - 1 ? -1 : 0;
+              const edgeZ = v === 0 ? 1 : v === tiles - 1 ? -1 : 0;
+              m.position.set(
+                x + (edgeX * walkway) / 2,
+                0,
+                z + (edgeZ * walkway) / 2,
+              );
+              m.scale.z = (span - walkway) / 6;
+              m.scale.x = (span - (edgeX && edgeZ ? walkway : 0)) / 6;
               m.rotation.y =
                 v === 0
                   ? Math.PI
@@ -446,12 +654,19 @@ export function city() {
                     : u === 0
                       ? -Math.PI / 2
                       : Math.PI / 2;
-              m.userData.active = true;
+              if (Math.abs(x - a) < 10 && Math.abs(z - b) < 10)
+                wall(
+                  m.position.x,
+                  m.position.z,
+                  (span - (edgeX ? walkway : 0)) / 2 + 0.57,
+                  (span - (edgeZ ? walkway : 0)) / 2 + 0.57,
+                );
+              m.visible = true;
             }
           }
         }
     shops.forEach((list, k) =>
-      list.slice(used[k]).forEach((m) => (m.userData.active = false)),
+      list.slice(used[k]).forEach((m) => (m.visible = false)),
     );
   }
   // Sandstone gateways span the carriageway, with piers beyond the kerb.
@@ -466,11 +681,7 @@ export function city() {
   gateway.bezierCurveTo(-1.28, 4.34, -3.23, 3.82, -3.23, 2.44);
   gateway.lineTo(-3.23, 0);
   gateway.closePath();
-  for (const [x, z] of [
-    [-1.5 * BLOCK - START_APPROACH + 23, BLOCK],
-    [0.5 * BLOCK + 34, 0],
-    [-0.5 * BLOCK - 34, -BLOCK],
-  ]) {
+  for (const [x, z] of gates) {
     const rose = "#c47759",
       sand = "#ffc598",
       shade = "#a95142";
@@ -549,6 +760,8 @@ export function city() {
             );
       }
     }
+    // A single mesh spanning all gates defeats frustum and shadow culling.
+    scene.add(bake());
   }
   // Festival bunting across the streets
   for (let i = -2; i <= 1; i++)
@@ -573,20 +786,40 @@ export function city() {
             v,
           );
         }
+      scene.add(bake());
     }
-  scene.add(bake());
   const markRoute = routeArrows(scene);
   const animateStreet = streetLife(scene);
   const env = skyline();
-  const updateCars = vehicles(scene, env);
-  const auto = rickshaw(env);
+  const visitors: T.Mesh[] = [];
+  const updateCars = vehicles(scene, env, visitors);
+  // Park visitors on the outer island only, never in the player's exit.
+  let pumpIndex = 0;
+  for (const campus of campuses) {
+    if (campus.site.name !== "Petrol") continue;
+    const guest = visitors[pumpIndex++ % visitors.length].clone();
+    guest.position.set(6.38, 0.125, 2.96);
+    guest.rotation.y = -1.32;
+    campus.building.add(guest);
+  }
+  const auto = rickshaw(env, true);
   scene.add(auto.root);
   const playerDamage = damageEffect(auto.root);
   const updateStops = stops(scene, auto.root);
+  const contact = document.createElement("canvas");
+  contact.width = contact.height = 96;
+  const ctx = contact.getContext("2d")!;
+  const shade = ctx.createRadialGradient(48, 48, 0, 48, 48, 48);
+  shade.addColorStop(0, "#fff");
+  shade.addColorStop(0.54, "#ffffffdc");
+  shade.addColorStop(1, "#ffffff00");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 96, 96);
   const shadow = new T.Mesh(
-    new T.CircleGeometry(1, 32),
+    new T.PlaneGeometry(2, 2),
     new T.MeshBasicMaterial({
-      color: 0x241d30,
+      color: 0x101420,
+      map: new T.CanvasTexture(contact),
       transparent: true,
       opacity: 0.28,
       depthWrite: false,
@@ -606,6 +839,7 @@ export function city() {
   marker.add(arrow);
   scene.add(marker);
   const canvas = renderer.domElement;
+  let lastStreet = true;
   let resolution = 1,
     frames = 0,
     previous = 0,
@@ -640,6 +874,7 @@ export function city() {
     hour = 12,
     weather = "Clear",
     lightsOn = false,
+    job?: ServiceJob,
   ) {
     const now = performance.now(),
       delta = now - previous;
@@ -662,7 +897,21 @@ export function city() {
         renderer.setSize(w, h, false);
     } else if (view === "map" && renderer.domElement.width !== 1512)
       renderer.setSize(1512, 972, false);
-    updateCars(bots, t, a, b);
+    updateCars(bots, t, a, b, hour);
+    // Preview the work as it happens. Payment and permanent health changes
+    // are applied only after the mechanic has lowered the platform.
+    if (job?.kind === "repair" && damage > 0) {
+      const restored =
+        job.amount * T.MathUtils.smoothstep(job.progress, 0.25, 0.75);
+      const retained = 1 - restored / damage;
+      motion = {
+        ...motion,
+        dents: motion.dents.map(
+          (d) => d && { ...d, depth: d.depth * retained },
+        ),
+      };
+      damage -= restored;
+    }
     playerDamage(damage, t);
     auto.pose(a, b, heading, color, t, motion, lightsOn);
     const street = view != "map",
@@ -671,12 +920,14 @@ export function city() {
     auto.root.visible = !inside;
     shadow.visible = !inside;
     scene.fog = street ? fog : null;
-    for (const item of scene.children)
-      if (
-        item !== auto.root &&
-        (item instanceof T.Group || item instanceof T.Mesh)
-      )
-        item.scale.y = (item.userData.shop ? 0.8 : 1) * (street ? 1 : 0.6);
+    if (street !== lastStreet)
+      for (const item of scene.children)
+        if (
+          item !== auto.root &&
+          (item instanceof T.Group || item instanceof T.Mesh)
+        )
+          item.scale.y = (item.userData.shop ? 0.8 : 1) * (street ? 1 : 0.6);
+    lastStreet = street;
     animateStreet(t, people, a, b, street, bots);
 
     marker.visible =
@@ -692,7 +943,7 @@ export function city() {
     auto.root.scale.set(size * 1.06, size, size * 0.94);
     shadow.position.set(a, 0.019, b);
     shadow.rotation.set(-Math.PI / 2, -heading, 0, "YXZ");
-    shadow.scale.set(1.46 * size, 0.82 * size, 1);
+    shadow.scale.set(1.95 * size, 1.18 * size, 1);
     if (Math.abs(roll) > 0.001) {
       // Pivot along the front tire and outside rear tire until the body hits the road.
       const side = Math.sign(roll),
@@ -709,11 +960,13 @@ export function city() {
       auto.root.quaternion.multiply(tilt);
       auto.root.position.y = size * T.MathUtils.lerp(-front.y, 0.79, falling);
     }
-    auto.root.position.y += motion.lift;
+    const raised = job?.kind === "repair" ? serviceLift(job.progress) : 0;
+    auto.root.position.y += motion.lift + raised;
     updateStops(party, block, t, street, a, b, transfer);
-    shadow.material.opacity = 0.32 / (1 + motion.lift * 5);
+    shadow.material.opacity = 0.68 / (1 + motion.lift * 5);
+    facades(a, b, street);
     if (inside) {
-      const eye = 0.715 + motion.lift;
+      const eye = 0.715 + motion.lift + raised;
       camera.near = 0.035;
       camera.aspect = ratio;
       camera.fov =
@@ -736,40 +989,100 @@ export function city() {
           ? heading + Math.PI - (transfer?.side ?? 0) * focus * 1.16
           : orbit;
       const d = chase ? 2.65 + Math.abs(motion.speed) * 0.026 : 2.74;
+      const serviceFocus = job
+        ? T.MathUtils.smoothstep(
+            Math.min(job.progress, 1 - job.progress),
+            0,
+            0.22,
+          )
+        : 0;
+      const bayAngle = Math.cos(heading) >= 0 ? 2.58 : 0.56;
+      const angle =
+        theta +
+        serviceFocus *
+          Math.atan2(Math.sin(bayAngle - theta), Math.cos(bayAngle - theta));
+      let approach = 0;
+      if (chase && Math.sin(heading) < -0.35) {
+        for (const site of services) {
+          const dx = Math.abs(a - site.x),
+            dz = Math.abs(b - site.z);
+          if (dx > 11 || dz > 8) continue;
+          approach =
+            (1 - serviceFocus) *
+            T.MathUtils.smoothstep(-Math.sin(heading), 0.35, 1) *
+            (1 - T.MathUtils.smoothstep(dx, 4, 11)) *
+            (1 - T.MathUtils.smoothstep(dz, 3, 8));
+        }
+      }
       camera.near = chase ? 0.46 : 0.52;
       camera.aspect = ratio;
       camera.fov = chase
-        ? Math.max(55, 67 - 15 * ratio) + Math.abs(motion.speed) * 0.45
+        ? Math.max(55, 67 - 15 * ratio) +
+          approach * 13 +
+          Math.abs(motion.speed) * 0.45
         : Math.max(46, (2 * Math.atan(0.48 / ratio) * 180) / Math.PI);
       camera.updateProjectionMatrix();
+      const reach = cameraReach(a, b, angle, d);
+      // Rise over the auto as the boom retracts. Reduce forward bias too,
+      // so the roof remains in frame even when reversing against a wall.
+      const compression = 1 - reach / d;
+      const lookAhead = chase
+        ? 1.72 * (1 - focus - serviceFocus) * (1 - compression) ** 2
+        : 0;
       camera.position.set(
-        a + d * Math.cos(theta),
-        chase ? 1.18 + 0.32 * focus : Math.max(0.93, 1.04 / ratio),
-        b + d * Math.sin(theta),
+        a + reach * Math.cos(angle),
+        (chase
+          ? 1.18 + 0.32 * focus + 0.55 * serviceFocus + approach * 0.24
+          : Math.max(0.93, 1.04 / ratio)) +
+          1.42 * compression,
+        b + reach * Math.sin(angle),
       );
       camera.lookAt(
-        a + (chase ? 1.72 * (1 - focus) * Math.cos(heading) : 0),
-        chase ? 0.71 - 0.28 * focus + motion.lift * 0.26 : 0.48,
-        b + (chase ? 1.72 * (1 - focus) * Math.sin(heading) : 0),
+        a + lookAhead * Math.cos(heading),
+        chase
+          ? 0.71 +
+              0.46 * approach -
+              0.28 * focus +
+              raised * 0.6 +
+              motion.lift * 0.26
+          : 0.48,
+        b + lookAhead * Math.sin(heading),
       );
     }
     dome.visible = street;
     dome.position.copy(camera.position);
-    facades(a, b, street);
+
     for (const forest of forests) forest(a, b, street);
-    for (const c of campuses) {
-      const dx = Math.abs(camera.position.x - c.x),
-        dz = Math.abs(camera.position.z - c.z);
-      const nearWall =
-        (c.site.horizontal ? dz : dx) < span / 2 + 1.3 &&
-        (c.site.horizontal ? dx : dz) < span * 1.5 + 0.3;
-      c.building.visible =
-        street && Math.hypot(a - c.x, b - c.z) < 65 && !(transfer && nearWall);
+    for (const c of campuses)
+      c.building.visible = street && Math.hypot(a - c.x, b - c.z) < 65;
+    let nearest = 20;
+    crew.root.visible = false;
+    for (const site of services) {
+      const x = a - site.x,
+        z = b - site.z + HALF_ROAD + serviceSetback;
+      const dist = Math.hypot(x, z - 6.8);
+      if (!street || dist >= nearest) continue;
+      nearest = dist;
+      crew.root.visible = true;
+      crew.root.position.set(site.x, 0, site.z - HALF_ROAD - serviceSetback);
+      crew.update(
+        site.name === "Repair",
+        t,
+        x,
+        z,
+        -heading,
+        job?.progress ?? null,
+        job?.cost ?? 0,
+        job?.amount ?? 0,
+      );
+      lamp.position.set(site.x, 2.8, crew.root.position.z + 5);
     }
     sun.target.position.set(a, 0, b);
     const phase = ((hour - 6) * Math.PI) / 12,
       height = Math.sin(phase);
     const light = T.MathUtils.smoothstep(height, -0.19, 0.32);
+    lamp.intensity =
+      (1 - T.MathUtils.smoothstep(nearest, 12, 20)) * (1.6 + 10 * (1 - light));
     const warmth = 1 - T.MathUtils.smoothstep(Math.abs(height), 0, 0.39);
     const uniforms = dome.material.uniforms;
     uniforms.sunDir.value.set(Math.cos(phase), height, -0.23).normalize();
@@ -783,12 +1096,16 @@ export function city() {
       .lerp(duskFog, warmth * 0.82);
     ambient.intensity = (0.94 + 1.23 * light) * (weather === "Rain" ? 0.74 : 1);
     ambient.color.set("#e8f4ff").lerp(moonlight, 1 - light);
-    ambient.groundColor.set("#e5ddce").lerp(nightFog, 1 - light);
+    ambient.groundColor.set("#c7b8a7").lerp(nightFog, 1 - light);
     sun.color
       .set("#ffedcf")
       .lerp(moonlight, 1 - light)
       .lerp(golden, warmth);
-    sun.intensity = 0.65 + 1.93 * light;
+    const raining = weather === "Rain";
+    pavement.roughness = raining ? 0.48 : 0.94;
+    pavement.color.setScalar(raining ? 0.68 : 1);
+    sun.intensity =
+      (0.5 + 2.08 * light) * (raining ? 0.46 : weather === "Fog" ? 0.7 : 1);
     sun.position.set(
       a + Math.cos(phase) * 32,
       12 + Math.abs(height) * 24,
@@ -805,19 +1122,11 @@ export function city() {
       0,
       b + Math.sin(heading) * 8,
     );
-    for (const list of shops)
-      for (const obj of list)
-        obj.visible =
-          obj.userData.active &&
-          Math.max(
-            Math.abs(camera.position.x - obj.position.x),
-            Math.abs(camera.position.z - obj.position.z),
-          ) >=
-            span / 2 + (transfer ? 1.35 : 0.12);
     renderer.render(scene, street ? camera : map);
   }
   function dispose() {
     scene.traverse((o) => {
+      if (o instanceof T.InstancedMesh) o.dispose();
       if (o instanceof T.Mesh || o instanceof T.Sprite) {
         o.geometry.dispose();
         for (const m of [o.material].flat()) {

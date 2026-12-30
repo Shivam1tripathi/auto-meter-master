@@ -17,11 +17,15 @@ import {
   LOT,
   AUTO_SCALE,
   AUTO_RADIUS,
+  AUTO_REACH,
+  RAIL_INSET,
+  HIGHWAY_MEDIAN,
   HALF_ROAD,
   START_Z,
   START_APPROACH,
   laneOffset,
 } from "./road";
+import { garages, stations, insideDriveway } from "./petrol";
 import { crossings, refreshSignals, violations, type Walker } from "./rules";
 import { markPanel, type Bodywork } from "./bodywork";
 import { manageFlow, resetPatrol, POLICE_NUDGE } from "./flow";
@@ -136,6 +140,15 @@ export function fleet(level: number, day: number) {
       [a, d],
     ];
     if (i % 2) loop.reverse();
+    const preference = ((i * 7) % 11) / 10;
+    const speed =
+      BLOCK >= 84
+        ? [
+            3.6 + 3.45 * preference,
+            3.15 + 3.35 * preference,
+            2.8 + 2.55 * preference,
+          ][i % 3]
+        : 2.15 + ((i * 7) % 11) * 0.22;
     const bot = {
       x: 0,
       z: 0,
@@ -143,7 +156,7 @@ export function fleet(level: number, day: number) {
       loop,
       kind: i % 3,
       id: i,
-      velocity: 2.15 + ((i * 7) % 11) * 0.22,
+      velocity: Math.min(speed, 6.6),
       rush: i % 4 === 1 || i % 7 === 3,
       indicator: 0,
       braking: false,
@@ -151,7 +164,7 @@ export function fleet(level: number, day: number) {
       dents: [] as Bodywork,
       stun: 0,
       police: violations(),
-      speed: 2.15 + ((i * 7) % 11) * 0.22,
+      speed,
       d: (((i * 19 + day * 3 + 12) % 77) * BLOCK) / 24,
     };
     if (BLOCK >= 84) {
@@ -277,8 +290,10 @@ function segment(e: number, x: number, z: number) {
 }
 export type Barrier = { x: number; z: number; acrossX: boolean };
 export const boundary: Barrier[] = [];
+let forecourts: ReturnType<typeof stations> = [];
 export function configureCity(scale: number) {
   resizeRoads(scale);
+  forecourts = BLOCK >= 84 ? [...stations(), ...garages()] : [];
   refreshSignals();
   boundary.length = 0;
   for (const { center, row } of BLOCK >= 84 ? cities : [cities[0]]) {
@@ -328,26 +343,37 @@ export function contact(x: number, z: number, block: number) {
     return "barrier";
   if (BLOCK >= 84 && forest(x, z)) {
     const cross = Math.abs(highway(x, z)!.vertical ? x + BLOCK / 2 : z - BLOCK);
-    if (cross > HALF_ROAD - AUTO_RADIUS) return "wall";
-    return cross < MEDIAN_HALF + AUTO_RADIUS ? "divider" : "";
+    if (cross > HALF_ROAD + RAIL_INSET - AUTO_RADIUS) return "wall";
+    return cross < HIGHWAY_MEDIAN + AUTO_RADIUS ? "divider" : "";
   }
   const cx = junctionZ(x),
     cz = junctionX(z);
   const alongX = Math.abs(x - cx),
     alongZ = Math.abs(z - cz);
-  const solid = (along: number, gap: number) =>
-    dividerRuns(gap).some(
-      ([start, end]) =>
-        along + AUTO_RADIUS > start && along - AUTO_RADIUS < end,
-    );
+  // Circle against the actual painted divider rectangles. Expanding both
+  // axes by the entire radius creates square phantom corners at every cut.
+  const solid = (along: number, cross: number, gap: number) => {
+    const lateral = Math.max(0, cross - MEDIAN_HALF);
+    return dividerRuns(gap).some(([start, end]) => {
+      const longitudinal = Math.max(start - along, 0, along - end);
+      return (
+        lateral * lateral + longitudinal * longitudinal <
+        AUTO_RADIUS * AUTO_RADIUS
+      );
+    });
+  };
   if (
     Math.abs(z - junctionZ(z)) < MEDIAN_HALF + AUTO_RADIUS &&
-    solid(alongX, medianGap(cx, junctionZ(z), true))
+    solid(alongX, Math.abs(z - junctionZ(z)), medianGap(cx, junctionZ(z), true))
   )
     return "divider";
   if (
     Math.abs(x - junctionX(x)) < MEDIAN_HALF + AUTO_RADIUS &&
-    solid(alongZ, medianGap(junctionX(x), cz, false))
+    solid(
+      alongZ,
+      Math.abs(x - junctionX(x)),
+      medianGap(junctionX(x), cz, false),
+    )
   )
     return "divider";
   const dx = Math.abs(x - junctionZ(x)),
@@ -355,8 +381,11 @@ export function contact(x: number, z: number, block: number) {
   if (
     Math.hypot(Math.max(0, dx - LOT / 2), Math.max(0, dz - LOT / 2)) <
     AUTO_RADIUS
-  )
+  ) {
+    if (forecourts.some((site) => insideDriveway(x, z, site, AUTO_RADIUS)))
+      return "";
     return "wall";
+  }
   return "";
 }
 function clearance(a: Vehicle, b: Vehicle) {
@@ -572,8 +601,18 @@ export function driver() {
   let contactX = 0,
     contactZ = 0;
   function impactDamage(target: string | Bot) {
-    const stepSpeed = car.speed,
-      force = Math.abs(stepSpeed);
+    const stepSpeed = car.speed;
+    // A low closing speed in a moving queue should be a nudge, not a
+    // full-speed crash. A wreck or stunned vehicle is stationary.
+    const relative =
+      typeof target === "string" || target.damage >= 100 || target.stun > 0
+        ? 0
+        : target.velocity;
+    const angle = typeof target === "string" ? 0 : target.yaw - car.yaw;
+    const force = Math.hypot(
+      stepSpeed - relative * Math.cos(angle),
+      relative * Math.sin(angle),
+    );
     car.speed = 0;
     if (lastContact === target) return 0;
     lastContact = target;
@@ -581,6 +620,7 @@ export function driver() {
     contactZ = car.z;
     // Scale impact severity with kinetic energy, keeping light taps minor.
     const kph = force * 6;
+    if (kph < 3) return 0;
     const loss = Math.max(1, Math.ceil(Math.round(0.014 * kph * kph) / 2));
     car.damage = Math.min(100, car.damage + loss);
     const dir = Math.sign(stepSpeed);
@@ -740,14 +780,15 @@ export function driver() {
       step = dt * car.speed;
     const x = car.x + step * dx,
       z = car.z + step * dz;
-    const nose = Math.sign(step) * 0.31;
+    const nose = Math.sign(step) * AUTO_REACH;
     const impact =
       contact(x, z, block) || contact(x + dx * nose, z + dz * nose, block);
     if (impact) return impactDamage(impact) ? impact : "";
     for (const bot of bots) {
       if (Math.abs(bot.x - x) > 2 || Math.abs(bot.z - z) > 2) continue;
       const dist = clearance({ ...car, x, z, yaw }, bot);
-      if (dist < (bot.kind == 1 ? 0.5 : 0.74) && dist < clearance(car, bot)) {
+      const separation = bot.kind === 1 ? 0.46 : bot.kind === 2 ? 0.57 : 0.74;
+      if (dist < separation && dist < clearance(car, bot)) {
         const force = Math.abs(car.speed);
         const loss = impactDamage(bot);
         if (loss) {

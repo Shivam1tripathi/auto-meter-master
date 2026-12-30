@@ -1,6 +1,9 @@
 import {
   cities,
   highway,
+  forest,
+  zoneAt,
+  zoneLimit,
   BLOCK,
   LANE,
   HALF_ROAD,
@@ -10,6 +13,17 @@ import {
 import type { Bot, Vehicle } from "./driving";
 import { approach, signal, crossingAhead, type Walker } from "./rules";
 
+// Speeds shown on the HUD are six times the simulation velocity.
+const profiles = [
+  { city: 60, highway: 90, launch: 3.8, acceleration: 2.6 }, // car
+  { city: 50, highway: 70, launch: 4.5, acceleration: 2.25 }, // scooter
+  { city: 40, highway: 55, launch: 3.1, acceleration: 1.85 }, // auto
+];
+export function trafficCap(car: Bot, openRoad = forest(car.x, car.z)) {
+  const type = profiles[car.kind];
+  if (zoneAt(car.x, car.z)) return Math.min(zoneLimit, type.city) / 6;
+  return (openRoad ? type.highway : type.city) / 6;
+}
 type Plan = {
   x: number;
   z: number;
@@ -101,13 +115,21 @@ export function predict(
   const live = BLOCK >= 84;
   const burst = Math.sin(t * 0.65 + car.id * 1.73);
   const rush = car.rush && burst > (live ? -0.48 : 0.02);
+  const profile = profiles[car.kind];
+  const openRoad = live && forest(car.x, car.z);
+  const cap = live ? trafficCap(car, openRoad) : Infinity;
   const cruise =
     live && car.rush
       ? rush
-        ? 7.6 + 1.9 * burst + (car.id % 3) * 0.35
-        : 4.6 + car.speed * 0.32
+        ? cap * (0.93 + 0.07 * burst)
+        : cap * (0.65 + 0.025 * car.speed)
       : car.speed * (rush ? 1.85 : 1 + 0.085 * Math.sin(t * 0.85 + car.id));
-  let goal = cruise * (1 - car.damage * 0.002);
+  // Local drivers have distinct cruising preferences. Leave extra headroom
+  // on open intercity roads without changing the player's gears.
+  const target =
+    openRoad && !car.rush ? cap * (0.58 + 0.075 * car.speed) : cruise;
+  let goal = Math.min(cap, target) * (1 - car.damage * 0.002);
+  const cruising = goal;
   // Count time in the new lane only once the merge has finished.
   if (Math.abs(lateral - p.side * LANE) < 0.1) p.delay -= dt;
   const order = car.guidance;
@@ -128,6 +150,35 @@ export function predict(
     const rx = o.x - car.x,
       rz = o.z - car.z;
     if (Math.abs(rx) > 13 || Math.abs(rz) > 13) continue;
+    // Reserve room beyond the turn before entering the intersection. Once
+    // committed, clear the box using the normal bumper checks.
+    if (
+      live &&
+      turn &&
+      !order &&
+      !p.curve &&
+      ahead >= ENTRY_DISTANCE &&
+      ahead < 12
+    ) {
+      const exitDistance = turn * ((o.z - z) * dx - (o.x - x) * dz);
+      const exitLane = turn * ((o.x - x) * dx + (o.z - z) * dz);
+      const speed =
+        "velocity" in o
+          ? Number(o.velocity)
+          : "speed" in o
+            ? Number(o.speed)
+            : 0;
+      if (
+        exitDistance >= ENTRY_DISTANCE &&
+        exitDistance < ENTRY_DISTANCE + 2 &&
+        Math.abs(exitLane - lateral) < 0.83 &&
+        Math.abs(speed) < 0.5
+      ) {
+        const room = ahead - ENTRY_DISTANCE;
+        goal = Math.min(goal, room * 1.8, Math.sqrt(12 * room));
+        stopAtEntry = Math.min(stopAtEntry, room < 0.08 ? 0 : room);
+      }
+    }
     const d = rx * dx + rz * dz,
       side = rx * dz - rz * dx;
     const velocity =
@@ -295,8 +346,10 @@ export function predict(
     leaderSpeed < goal - (rush ? 0.65 : 1) &&
     adjacentGap > gap + 1.5;
   const returnAfterPass = p.returnLane !== 0 && adjacentGap > 10;
+  // Don't dive into the back of a stationary queue to set up a turn.
+  // Both lanes can complete the turn, so keep the open lane instead.
   const change = setupTurn
-    ? p.side !== desiredLane
+    ? p.side !== desiredLane && adjacentGap > 2 + car.velocity * 0.9
     : overtake || returnAfterPass;
   if (
     !order &&
@@ -316,11 +369,16 @@ export function predict(
     ahead < 11 && turn ? turn : Math.abs(shift) > 0.12 ? -Math.sign(shift) : 0;
   if (turn && ahead < 9)
     goal = Math.min(goal, 2.3 + Math.max(0, ahead - 4) * 0.54);
-  if (gap < 9 && p.curve === 0)
-    goal = Math.min(
-      goal,
-      Math.max(0, (gap - (rush ? 1.5 : 1.88)) * (rush ? 1.6 : 1.13)),
-    );
+  if (gap < 13 && p.curve === 0) {
+    const room = Math.max(0, gap - (rush ? 1.5 : 1.88));
+    // A stopped driver reacts after seeing the leader start to roll.
+    const reacting = car.velocity < 0.12 && leaderSpeed < 0.62 && room < 0.12;
+    const lead = reacting ? 0 : Math.max(0, leaderSpeed);
+    // Move with the queue as it pulls away. Reserve stopping room even
+    // if the leader brakes to a halt, and grow the gap at cruising speed.
+    const following = room * (rush ? 1.6 : 1.13) + lead * (rush ? 0.76 : 0.62);
+    goal = Math.min(goal, following, Math.sqrt(lead * lead + 12 * room));
+  }
   if (light && stopForLight) {
     const dist = (light.x - car.x) * light.dx + (light.z - car.z) * light.dz;
     if (dist >= 0) {
@@ -331,11 +389,41 @@ export function predict(
       stopAtEntry = Math.min(stopAtEntry, room < 0.08 ? 0 : room);
     }
   }
+  // Keep the lookahead fixed throughout braking. Recomputing it from the
+  // decreasing speed repeatedly lost sight of the zone and reapplied gas.
+  if (live && cap > zoneLimit / 6) {
+    const limit = zoneLimit / 6;
+    const look = (cap * cap - limit * limit) / 12 + cap * dt;
+    if (zoneAt(car.x + dx * look, car.z + dz * look))
+      goal = Math.min(goal, limit);
+    if (openRoad) {
+      const city = profile.city / 6;
+      const exit = (cap * cap - city * city) / 12 + cap * dt;
+      if (!forest(car.x + dx * exit, car.z + dz * exit))
+        goal = Math.min(goal, city);
+    }
+  }
   if (people && crossingAhead(car, people, 2.5)) goal = 0;
   if (hold) goal = 0;
   if (order) goal = Math.min(goal, 3.2);
-  const acc = goal < car.velocity ? 7 : rush ? 4.9 : 2.3;
-  car.braking = goal < car.velocity - 0.35;
+  const launch = car.velocity < 2.2 ? profile.launch : profile.acceleration;
+  // Small fluctuations in cruising preference use engine drag, not brakes.
+  const coasting =
+    live &&
+    goal === cruising &&
+    car.velocity <= cap &&
+    car.velocity - goal < 0.7;
+  const acc =
+    goal < car.velocity
+      ? coasting
+        ? 1.3
+        : 7
+      : live
+        ? launch * (rush ? 1.19 : 1)
+        : rush
+          ? 4.9
+          : 2.3;
+  car.braking = !coasting && goal < car.velocity - (car.braking ? 0.08 : 0.35);
   car.velocity +=
     Math.sign(goal - car.velocity) *
     Math.min(acc * dt, Math.abs(goal - car.velocity));

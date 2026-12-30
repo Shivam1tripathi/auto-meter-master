@@ -95,7 +95,11 @@ export const LANE = 1.6;
 export const HALF_ROAD = 2 * LANE;
 export let LOT = BLOCK - 2 * HALF_ROAD;
 export const AUTO_SCALE = 0.44;
-export const AUTO_RADIUS = 0.76 * AUTO_SCALE;
+// Match the rickshaw's painted body (0.68 half-width, 0.94 lateral scale).
+export const AUTO_RADIUS = 0.68 * 0.94 * AUTO_SCALE;
+export const AUTO_REACH = 1.19 * 1.06 * AUTO_SCALE - AUTO_RADIUS;
+export const RAIL_INSET = 0.12;
+export const HIGHWAY_MEDIAN = 0.095;
 // Begin on the approach to junction 8, between two median openings.
 export const START_APPROACH = 36;
 export let START_Z = BLOCK - LANE / 2;

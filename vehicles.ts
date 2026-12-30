@@ -1,10 +1,13 @@
 import * as T from "three";
 import { bodyFinish } from "./bodywork";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import {
+  mergeGeometries,
+  mergeVertices,
+} from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { roadHeight } from "./road";
 import type { Bot } from "./driving";
-function model(i: number, env: T.Texture) {
+function model(i: number, env: T.Texture, distant = false) {
   const parts: T.BufferGeometry[] = [];
   const color = [
     "#e34130",
@@ -30,14 +33,27 @@ function model(i: number, env: T.Texture) {
     kind = "box",
     slope = 0,
   ) {
+    // Omit sub-pixel trim on the distant silhouette, but retain lamps and windows.
+    if (
+      distant &&
+      kind === "box" &&
+      Math.min(w, h, d) < 0.04 &&
+      Math.max(w, h, d) < 0.65 &&
+      c !== white &&
+      c !== "#e9fdff"
+    )
+      return;
     const raw = (
       kind == "wheel"
-        ? new T.CylinderGeometry(w || 0.22, w || 0.22, d, 20).rotateX(
-            Math.PI / 2,
-          )
+        ? new T.CylinderGeometry(
+            w || 0.22,
+            w || 0.22,
+            d,
+            distant ? 8 : 18,
+          ).rotateX(Math.PI / 2)
         : kind == "head"
-          ? new T.SphereGeometry(w, 10, 7)
-          : Math.min(w, h, d) > 0.065
+          ? new T.SphereGeometry(w, distant ? 6 : 10, distant ? 4 : 7)
+          : !distant && Math.min(w, h, d) > 0.065
             ? new RoundedBoxGeometry(
                 w,
                 h,
@@ -79,9 +95,25 @@ function model(i: number, env: T.Texture) {
       raw.computeVertexNormals();
     }
     const g = raw.index ? raw.toNonIndexed() : raw;
-    const arr = new Float32Array(g.attributes.position.count * 3),
-      rgb = new T.Color(c);
-    for (let k = 0; k < arr.length; k += 3) rgb.toArray(arr, k);
+    const positions = g.attributes.position;
+    const arr = new Float32Array(positions.count * 3);
+    const rgb = new T.Color(c);
+    // Bake the glazing gradient and lower-body occlusion into shared geometry.
+    const glass = kind === "cabin" || c === "#294358" || c === "#284352";
+    const sky = new T.Color("#658599");
+    const shade = new T.Color();
+    for (let j = 0; j < positions.count; j++) {
+      const localY = positions.getY(j);
+      shade.copy(rgb);
+      if (glass) shade.lerp(sky, T.MathUtils.clamp(0.35 + localY / h, 0, 0.88));
+      else if (c === color || c === "#ffb615")
+        shade.multiplyScalar(
+          T.MathUtils.clamp(0.54 + (localY + y) * 0.69, 0.58, 1.04),
+        );
+      shade.toArray(arr, j * 3);
+    }
+    // No UV maps are sampled by the traffic material.
+    g.deleteAttribute("uv");
     g.setAttribute("color", new T.BufferAttribute(arr, 3));
     g.translate(x, y, z);
     parts.push(g);
@@ -89,6 +121,7 @@ function model(i: number, env: T.Texture) {
   function tire(x: number, z: number) {
     part("#17202a", x, 0.22, z, 0, 0, 0.17, "wheel");
     part("#a5b3bd", x, 0.22, z, 0.146, 0, 0.176, "wheel");
+    if (distant) return;
     part("#344452", x, 0.22, z, 0.114, 0, 0.18, "wheel");
     for (let j = 0; j < 5; j++)
       part(
@@ -107,6 +140,13 @@ function model(i: number, env: T.Texture) {
   function rider() {
     part("#975634", 0.04, 1.16, 0, 0.17, 0, 0, "head");
     part(ink, 0.03, 1.24, 0, 0.18, 0, 0, "head");
+    // Helmet visor and chin trim, plus raised handlebar grips.
+    if (i % 3 === 1 && !distant) {
+      part("#59758b", 0.177, 1.2, 0, 0.113, 0.108, 0.321);
+      part("#292c32", 0.108, 1.084, 0, 0.117, 0.044, 0.25);
+      for (const side of [-1, 1])
+        part("#30343a", 0.446, 0.89, side * 0.297, 0.07, 0, 0.14, "wheel");
+    }
     part(color, -0.06, 0.83, 0, 0.35, 0.46, 0.43);
     for (const s of [-1, 1]) {
       part("#975634", 0.18, 0.95, s * 0.21, 0.47, 0.105, 0.12);
@@ -205,6 +245,16 @@ function model(i: number, env: T.Texture) {
       part("#ffc52b", 1, 0.856, 0, 0.094, 0.191, 1.127, "box", 0.25);
       part(ink, 0.928, 1.174, 0, 0.069, 0.407, 0.027, "box", 0.25);
       part("#d2e4e7", 0.95, 1.157, 0, 0.023, 0.284, 0.025, "box", 0.25);
+      if (!distant) {
+        // Raised piping along the canopy and rear bench upholstery.
+        for (const sign of [-1, 1]) {
+          part("#5b4326", -0.13, 1.48, sign * 0.664, 1.87, 0.024, 0.016);
+          part("#c1b294", -0.29, 0.775, sign * 0.54, 0.044, 0.556, 0.042);
+        }
+        part("#49342b", -0.595, 0.99, 0, 0.115, 0.254, 1.015);
+        part("#664a37", -0.456, 0.719, 0, 0.469, 0.092, 1.012);
+        part("#151e29", 0.948, 1.066, 0.245, 0.023, 0.022, 0.462);
+      }
       part(ink, -0.55, 0.81, 0, 0.34, 0.37, 1.05);
       part(canopy, -0.1, 1.52, 0, 1.99, 0.18, 1.33);
       part("#294358", 0.857, 1.186, 0, 0.083, 0.504, 1.097, "box", 0.25);
@@ -275,6 +325,14 @@ function model(i: number, env: T.Texture) {
         for (const x of [-0.58, -0.033])
           part("#c7d2d8", x, 0.594, s * 0.598, 0.136, 0.021, 0.02);
       }
+      if (!distant) {
+        // Lower valance, reflectors and a recessed tailpipe.
+        part("#282e36", -1.087, 0.247, 0, 0.067, 0.058, 0.828);
+        for (const side of [-1, 1])
+          part("#b72726", -1.102, 0.35, side * 0.389, 0.015, 0.026, 0.13);
+        part("#a3aeb7", -1.106, 0.219, -0.292, 0.098, 0.055, 0.118);
+        part("#222933", -1.16, 0.219, -0.292, 0.014, 0.038, 0.093);
+      }
       part("#a51c33", -1.077, 0.55, 0, 0.022, 0.041, 0.91);
     }
     for (const s of [-1, 1]) {
@@ -308,7 +366,7 @@ function model(i: number, env: T.Texture) {
       part(ink, -1.123, 0.383, n * 0.033, 0.007, 0.044, n % 2 ? 0.02 : 0.011);
   }
   const m = new T.Mesh(
-    mergeGeometries(parts),
+    mergeVertices(mergeGeometries(parts)),
     new T.MeshStandardMaterial({
       vertexColors: true,
       envMap: env,
@@ -358,40 +416,48 @@ export function damageEffect(root: T.Object3D) {
     });
   };
 }
-export function vehicles(scene: T.Scene, env: T.Texture) {
+export function vehicles(scene: T.Scene, env: T.Texture, visitors?: T.Mesh[]) {
   const group = new T.Group(),
     base = Array.from({ length: 9 }, (_, i) => model(i, env));
   scene.add(group);
-  const reverse = new T.MeshBasicMaterial({ color: 0xeaffff });
-  const amber = new T.MeshBasicMaterial({ color: 0xffad14 }),
-    red = new T.MeshBasicMaterial({ color: 0xff291c });
-  const lens = new T.BoxGeometry(0.04, 0.083, 0.115);
+  visitors?.push(base[1], base[2], base[4], base[6]);
+  const distant = base.map((_, i) => model(i, env, true).geometry);
+  const reverse = new T.Color(0xeaffff),
+    amber = new T.Color(0xffad14),
+    red = new T.Color(0xff291c),
+    tail = new T.Color(0xaa1712),
+    head = new T.Color(0xfff6dc);
+  // Two front lamps, two tail lamps and one indicator per visible vehicle.
+  const capacity = 768;
+  const lamps = new T.InstancedMesh(
+    new T.BoxGeometry(1, 1, 1),
+    new T.MeshBasicMaterial(),
+    capacity * 5,
+  );
+  lamps.frustumCulled = false;
+  lamps.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  group.add(lamps);
+  const lens = new T.Matrix4();
+  function lamp(
+    world: T.Matrix4,
+    color: T.Color,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+  ) {
+    const index = lamps.count++;
+    lens.makeScale(w, h, d).setPosition(x, y, z).premultiply(world);
+    lamps.setMatrixAt(index, lens);
+    lamps.setColorAt(index, color);
+  }
   function create(i: number) {
     const model = base[i].clone();
+    model.matrixAutoUpdate = false;
     group.add(model);
-    const bike = i % 3 === 1;
-    const lights = [-1, 1].map((side) => {
-      const blinker = new T.Mesh(lens, amber),
-        brake = new T.Mesh(lens, red);
-      blinker.position.set(
-        bike ? -0.69 : -1.11,
-        bike ? 0.52 : 0.61,
-        side * (bike ? 0.14 : 0.47),
-      );
-      brake.position.set(
-        bike ? -0.68 : -1.11,
-        bike ? 0.44 : 0.515,
-        side * (bike ? 0.07 : 0.4),
-      );
-      model.add(blinker, brake);
-      return { side, blinker, brake };
-    });
-    return {
-      m: model,
-      lights,
-      panels: bodyFinish(model),
-      effect: damageEffect(model),
-    };
+    return { m: model, panels: bodyFinish(model), effect: damageEffect(model) };
   }
   // Soft ground contact for the fleet in one draw call.
   const tile = document.createElement("canvas");
@@ -410,26 +476,31 @@ export function vehicles(scene: T.Scene, env: T.Texture) {
       transparent: true,
       depthWrite: false,
     }),
-    768,
+    capacity,
   );
+  footprints.instanceMatrix.setUsage(T.DynamicDrawUsage);
   footprints.frustumCulled = false;
   group.add(footprints);
   const transform = new T.Object3D();
   const pool = base.map(() => [] as ReturnType<typeof create>[]);
   const used = base.map(() => 0);
-  return (cars: Bot[], t: number, a: number, b: number) => {
+  return (cars: Bot[], t: number, a: number, b: number, hour = 12) => {
+    const dark = hour < 6.5 || hour >= 17.5;
+    lamps.count = 0;
     used.fill(0);
     footprints.count = 0;
     for (const bot of cars) {
       if (Math.abs(bot.x - a) > 60 || Math.abs(bot.z - b) > 60) continue;
       const k = bot.id % 9,
         n = used[k]++;
-      const { m, lights, panels, effect } =
-        pool[k][n] ?? (pool[k][n] = create(k));
+      const { m, panels, effect } = pool[k][n] ?? (pool[k][n] = create(k));
+      const far = (bot.x - a) ** 2 + (bot.z - b) ** 2 > 28 * 28;
+      m.geometry = far ? distant[k] : base[k].geometry;
+      m.castShadow = !far;
       m.visible = true;
       m.position.set(bot.x, roadHeight(bot.x, bot.z), bot.z);
       m.rotation.y = -bot.yaw;
-      transform.position.set(bot.x, 0.016, bot.z);
+      transform.position.set(bot.x, m.position.y + 0.016, bot.z);
       transform.rotation.y = -bot.yaw;
       transform.scale.set(
         k % 3 === 0 ? 2.6 : 1.78,
@@ -438,13 +509,57 @@ export function vehicles(scene: T.Scene, env: T.Texture) {
       );
       transform.updateMatrix();
       footprints.setMatrixAt(footprints.count++, transform.matrix);
-      for (const { side, blinker, brake } of lights) {
-        blinker.visible = side === bot.indicator && (t * 2.2) % 1 < 0.5;
-        brake.material = bot.velocity < 0 ? reverse : red;
-        brake.visible = bot.velocity < 0 || bot.braking || bot.stun > 0;
-      }
       panels(bot.dents);
       effect(bot.damage, t);
+      m.updateMatrix();
+      const bike = k % 3 === 1,
+        auto = k % 3 === 2,
+        rear = bike ? -0.69 : -1.11;
+      if (bot.indicator && (t * 2.2) % 1 < 0.5)
+        lamp(
+          m.matrix,
+          amber,
+          rear,
+          bike ? 0.52 : 0.61,
+          bot.indicator * (bike ? 0.14 : 0.47),
+          0.04,
+          0.083,
+          0.115,
+        );
+      const braking = bot.braking || bot.stun > 0;
+      if (dark || bot.velocity < 0 || braking) {
+        const bulb = bot.velocity < 0 ? reverse : braking ? red : tail;
+        for (let side = -1; side <= 1; side += 2) {
+          lamp(
+            m.matrix,
+            bulb,
+            rear,
+            bike ? 0.44 : 0.515,
+            side * (bike ? 0.07 : 0.4),
+            0.04,
+            0.066,
+            0.115,
+          );
+          if (dark && !bike)
+            lamp(
+              m.matrix,
+              head,
+              auto ? 1.089 : 1.096,
+              auto ? 0.54 : 0.555,
+              side * (auto ? 0.43 : 0.368),
+              0.025,
+              auto ? 0.094 : 0.045,
+              auto ? 0.14 : 0.285,
+            );
+        }
+        if (dark && bike)
+          lamp(m.matrix, head, 0.668, 0.88, 0, 0.028, 0.104, 0.26);
+      }
+    }
+    lamps.visible = lamps.count > 0;
+    if (lamps.visible) {
+      lamps.instanceMatrix.needsUpdate = true;
+      if (lamps.instanceColor) lamps.instanceColor.needsUpdate = true;
     }
     footprints.instanceMatrix.needsUpdate = true;
     for (let k = 0; k < pool.length; k++)

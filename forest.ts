@@ -1,5 +1,12 @@
 import * as T from "three";
-import { links, cities, BLOCK, HALF_ROAD } from "./road";
+import {
+  links,
+  cities,
+  BLOCK,
+  HALF_ROAD,
+  RAIL_INSET,
+  HIGHWAY_MEDIAN,
+} from "./road";
 
 // Static roadside vegetation is batched by geometry and shaded per instance.
 export function forestRoad(scene: T.Scene, link: (typeof links)[number]) {
@@ -64,7 +71,16 @@ export function forestRoad(scene: T.Scene, link: (typeof links)[number]) {
       64,
     );
     add(cube, "#c5a974", 0, 0.022, edge + s * 0.35, BLOCK * 2, 0.03, 0.7);
-    add(cube, "#d6dad5", 0, 0.32, edge + s * 0.15, BLOCK * 2, 0.115, 0.06);
+    add(
+      cube,
+      "#d6dad5",
+      0,
+      0.32,
+      edge + s * (RAIL_INSET + 0.03),
+      BLOCK * 2,
+      0.115,
+      0.06,
+    );
     add(cube, "#ffe7a4", 0, 0.01, edge - s * 0.13, BLOCK * 2, 0.01, 0.065);
     for (let x = -BLOCK; x < BLOCK; x += 2) {
       add(cube, "#f5f3df", x + 0.5, 0.01, 1.6 * s, 1, 0.012, 0.055);
@@ -143,7 +159,7 @@ export function forestRoad(scene: T.Scene, link: (typeof links)[number]) {
         13,
       );
   }
-  add(cube, "#707571", 0, 0.07, 0, 2 * BLOCK, 0.14, 0.19);
+  add(cube, "#707571", 0, 0.07, 0, 2 * BLOCK, 0.14, 2 * HIGHWAY_MEDIAN);
   for (let i = -BLOCK; i < BLOCK; i += 4) {
     add(cube, "#ffcf46", i + 0.8, 0.15, 0, 1.6, 0.02, 0.19);
     add(cube, "#faf6e5", i, 0.24, 0, 0.07, 0.22, 0.08);

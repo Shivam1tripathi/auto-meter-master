@@ -2,9 +2,13 @@ import "@fontsource/baloo-2/latin-600.css";
 import "@fontsource/baloo-2/latin-800.css";
 import "./style.css";
 import "./dashboard.css";
+import { serviceAudio } from "./serviceAudio";
 import { mapView } from "./mapView";
 import { streets, poi, pin, drawRoute } from "./midnight";
 import {
+  type ServiceJob,
+  atServiceBay,
+  serviceOffset,
   garages,
   repairRate,
   stations,
@@ -71,7 +75,7 @@ import {
   bayError,
   directions,
 } from "./curb";
-import { atStop, HALF_ROAD } from "./road";
+import { atStop } from "./road";
 import {
   resizeFleet,
   configureCity,
@@ -115,6 +119,9 @@ const clock = (n: number) =>
   [Math.floor(n / 60), n % 60].map((v) => String(v).padStart(2, "0")).join(":");
 const save = {
   ...newProfile(),
+  autoDamage: 0,
+  autoDents: [] as import("./bodywork").Bodywork,
+  fuelDue: 0,
   stars: Array(10).fill(0),
   color: "#008b50",
   sound: true,
@@ -154,6 +161,7 @@ function beep(f = 580, d = 0.12, end = f) {
 function sound() {
   save.sound = !save.sound;
   if (!save.sound) {
+    serviceAudio(undefined, null, 0);
     hush();
     const tag = document.getElementById("customerLine");
     if (tag) tag.hidden = true;
@@ -170,6 +178,7 @@ modal.oncancel = (e) => e.preventDefault();
 let frame = 0,
   world: ReturnType<typeof city> | undefined;
 function home() {
+  serviceAudio(undefined, null, 0);
   hush();
   cancelAnimationFrame(frame);
   modal.close();
@@ -269,7 +278,9 @@ function start(
       : party
           .map((_, i) => '<div class="card" id="p' + i + '"></div>')
           .join("")) +
-    '<div id="note"></div><div id="customerLine" hidden></div></aside><div id="board"><div id="cab"><span>FARE<b id="cabFare">₹0</b></span></div><div id="law"></div><div id="alerts" role="status" hidden></div><button id="repair" hidden></button><section id="pumpPanel" hidden><fieldset id="amounts"><legend></legend><input name="litres" type="range" aria-label="Petrol to add in litres" min="0.1" step="0.1" max="4.2" value="0.5"><div><span>0.1 L</span><span>Full</span></div></fieldset><button id="refuel"></button></section><canvas id="overlay" width="1512" height="972"></canvas><canvas id="radar" width="520" height="396"></canvas>' +
+    '<div id="note"></div><div id="customerLine" hidden></div></aside><div id="board"><div id="cab"><span>FARE<b id="cabFare">₹0</b></span></div><div id="law"></div><div id="alerts" role="status" hidden></div><section id="workPanel" hidden><label id="repairQuote" hidden>Kitna repair karna hai? · ₹' +
+    repairRate +
+    ' / 1%<input type="range" name="health" aria-label="Health to restore" min="1" step="1"></label><button id="repair"></button></section><div id="serviceStatus" hidden role="status"><b></b><progress max="1"></progress></div><section id="pumpPanel" hidden><fieldset id="amounts"><legend></legend><input name="litres" type="range" aria-label="Petrol to add in litres" min="0.1" step="0.1" max="4.2" value="0.5"><div><span>0.1 L</span><span>Full</span></div></fieldset><button id="refuel"></button></section><canvas id="overlay" width="1512" height="972"></canvas><canvas id="radar" width="520" height="396"></canvas>' +
     speedometer() +
     '</div></div><footer><div id="autoHealth"><span>Auto health</span><b>100%</b><div role="meter" aria-label="Auto health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></div></div><div id="fuel"><span>Petrol</span><b></b><progress aria-label="Petrol" max="4.2"></progress></div><div class="row">' +
     '<div id="pad">' +
@@ -292,6 +303,20 @@ function start(
   const { car, move, animateHits, fall, shiftUp } = driver(),
     bots = fleet(l, day),
     keys = new Set<string>();
+  // Keep local vehicle condition separate from challenge and racing sessions.
+  const recovered = free && save.autoDamage >= 100;
+  if (free) {
+    car.damage = Math.min(99, save.autoDamage);
+    car.dents = save.autoDents.map(
+      (d: import("./bodywork").Dent | null) => d ?? undefined,
+    );
+  }
+  function saveCondition() {
+    if (!free) return;
+    save.autoDamage = car.damage;
+    save.autoDents = car.dents;
+    persist();
+  }
   const rules = violations();
   if (free) {
     $("#timer").classList.add("daily");
@@ -304,16 +329,11 @@ function start(
     workshops = garages(),
     repairFees = 0;
   const atPump = (sites = pumps) =>
-    sites.some(
-      (s) =>
-        Math.abs(car.x - s.x) <= 5 &&
-        car.z < s.z - 0.42 &&
-        car.z >= s.z - HALF_ROAD,
-    );
+    sites.some((site) => atServiceBay(car, site));
   const refill = $("#refuel") as HTMLButtonElement;
   const panel = $("#pumpPanel"),
     amounts = $("#amounts");
-  $("#amounts legend").textContent = "Petrol · ₹" + price + "/L";
+  $("#amounts legend").textContent = "Kitna daalun? · Petrol ₹" + price + "/L";
   const slider = amounts.querySelector("input")!;
   const selected = () =>
     slider.value === slider.max ? capacity : slider.valueAsNumber;
@@ -344,8 +364,24 @@ function start(
   const stopped = () =>
     Math.abs(car.speed) < 0.03 && !keys.has("up") && !keys.has("down");
   const repair = $("#repair") as HTMLButtonElement;
+  const workPanel = $("#workPanel"),
+    quote = $("#repairQuote"),
+    healthSlider = quote.querySelector("input")!;
+  const serviceStatus = $("#serviceStatus");
+  let job: ServiceJob | undefined;
+  healthSlider.oninput = () => refresh();
+  function beginJob(kind: ServiceJob["kind"], amount: number, cost: number) {
+    if (job || cost > save.cash || cost <= 0) return;
+    keys.clear();
+    car.speed = 0;
+    job = { kind, progress: 0, amount, cost };
+    if (save.sound && typeof AudioContext !== "undefined")
+      audio ??= new AudioContext();
+    refresh();
+  }
   function canRepair() {
     return (
+      !job &&
       car.damage > 0 &&
       car.damage < 100 &&
       stopped() &&
@@ -361,19 +397,37 @@ function start(
   }
   repair.onclick = () => {
     if (!canRepair()) return;
-    const cost = car.damage * repairRate;
-    car.damage = 0;
-    car.dents.length = 0;
+    if (quote.hidden) {
+      quote.hidden = false;
+      healthSlider.max = String(car.damage);
+      healthSlider.value = String(
+        Math.min(car.damage, Math.max(1, Math.floor(save.cash / repairRate))),
+      );
+      refresh();
+      return;
+    }
+    const points = healthSlider.valueAsNumber;
+    beginJob("repair", points, points * repairRate);
+  };
+  function completeRepair({ cost, amount }: ServiceJob) {
+    const retained = (car.damage - amount) / car.damage;
+    car.damage -= amount;
+    if (!car.damage) car.dents.length = 0;
+    else for (const dent of car.dents) if (dent) dent.depth *= retained;
     repairFees += cost;
     record(save, "repairs", cost);
-    persist();
-    message = "Auto repaired · 100% health · Paid ₹" + cost;
+    if (free) saveCondition();
+    else persist();
+    message =
+      "Auto repaired · " + (100 - car.damage) + "% health · Paid ₹" + cost;
     alertUntil = elapsed + 3;
     beep(660, 0.18, 880);
     refresh();
-  };
+  }
   function buyFuel() {
     if (
+      job ||
+      wait ||
       over ||
       choosing ||
       modal.open ||
@@ -384,23 +438,56 @@ function start(
       car.damage >= 100
     )
       return;
+    const station = atPump();
+    const cost = fuel.quote(station, selected());
+    if (!cost || cost > save.cash) return;
+    if (station)
+      beginJob("fuel", Math.min(selected(), capacity - fuel.litres), cost);
+    else completeFuel(false, 1);
+  }
+  function completeFuel(station: boolean, amount: number, deferred = false) {
     const before = fuel.litres;
-    const cost = fuel.fill(atPump(), selected());
+    const cost = fuel.fill(station, amount);
     if (!cost) return;
     save.litres = fuel.litres;
-    record(save, "petrol", cost);
+    if (deferred) save.fuelDue += cost;
+    else record(save, "petrol", cost);
     persist();
     resetAmount();
     message =
       (fuel.litres === capacity
         ? "Tank full"
         : "Petrol +" + Number((fuel.litres - before).toFixed(2)) + " L") +
-      " · Paid ₹" +
+      (deferred ? " · From future fares ₹" : " · Paid ₹") +
       cost;
     alertUntil = elapsed + 3;
     refresh();
   }
   refill.onclick = buyFuel;
+  const rescue = document.createElement("button");
+  rescue.id = "fuelAdvance";
+  rescue.hidden = true;
+  rescue.textContent = "Emergency 1 L · ₹" + delivery + " from future fares";
+  panel.append(rescue);
+  rescue.onclick = () => {
+    if (
+      !free ||
+      rescue.hidden ||
+      panel.hidden ||
+      job ||
+      fuel.litres ||
+      !stopped() ||
+      modal.open ||
+      over ||
+      view !== "follow" ||
+      choosing ||
+      fareOpen ||
+      transfer ||
+      wait
+    )
+      return;
+    completeFuel(false, 1, true);
+  };
   let transfer: Transfer | undefined;
   let fareOpen = false,
     remaining = 30,
@@ -438,7 +525,8 @@ function start(
   const mapButton = $("#regionMap");
   mapButton.hidden = !world;
   on("regionMap", () => {
-    if (!world || over || modal.open || transfer || fareOpen || wait) return;
+    if (job || !world || over || modal.open || transfer || fareOpen || wait)
+      return;
     keys.clear();
     switchView(view === "map" ? (free || begun ? "follow" : "street") : "map");
   });
@@ -461,6 +549,7 @@ function start(
     refresh();
     paint();
   }
+  let trafficTime = 0;
   let elapsed = 0,
     at = 8,
     history = [8],
@@ -627,7 +716,8 @@ function start(
       paint();
     }
     on("findRide", () => {
-      if (!active() && !over && !modal.open && !transfer) showChoices(true);
+      if (!job && !active() && !over && !modal.open && !transfer)
+        showChoices(true);
     });
     on("cancelChoice", () => showChoices(false));
     for (const id of ["local", "intercity"])
@@ -643,7 +733,7 @@ function start(
       });
   }
   function press(k: string) {
-    if (over || modal.open || choosing) return;
+    if (job || over || modal.open || choosing) return;
     if (fareOpen) return;
     if (k === "boost") {
       if (keys.has("up") && !keys.has("down") && !keys.has("brake")) shiftUp();
@@ -696,6 +786,7 @@ function start(
     persist();
     keys.clear();
     car.gear = 0;
+    serviceAudio(undefined, null, 0);
     hush();
     const goal = targetFor(save.dayNumber);
     const guide = (title: string, body: string) =>
@@ -709,6 +800,7 @@ function start(
       ["M", "Map"],
       ["C", "Switch camera"],
       ["F", "Pay for petrol"],
+      ["R", "Estimate / confirm repair"],
       ["H", "Horn"],
       ["L", "Toggle headlights"],
       ["P / Esc", "Pause or resume"],
@@ -719,15 +811,15 @@ function start(
     <div id="pit">
     <div class="pitTop"><span>${locationName(car.x, car.z)} · DAY ${save.dayNumber}</span><time>${timeText(save.seconds)}</time></div>
     <section id="pitOverview">
-      <div class="pitCash"><span>Cash balance</span><b>${rupees(save.cash)}</b></div>
+      <div class="pitCash"><span>Cash balance</span><b>${rupees(save.cash)}</b></div>${save.fuelDue ? '<div class="pitGoal">Emergency fuel due ' + rupees(save.fuelDue) + "</div>" : ""}
       <div class="pitGoal"><span>Daily target</span><b>${rupees(save.fares)} / ${rupees(goal)}</b></div>
       <progress aria-label="Daily earnings" value="${save.fares}" max="${goal}"></progress>
     </section>
     <section id="pitGuide" hidden>
       ${guide("Driving controls", '<div class="keyList">' + keysList.map(([key, action]) => "<kbd>" + key + "</kbd><span>" + action + "</span>").join("") + "</div><p>Hold W for 25 km/h. Tap E to reach 70 km/h. Braking or releasing W resets your boost.</p>")}
       ${guide("Pickups and fares", "<p>Choose Find ride. Follow blue to pick up and green to drop off. Stop in the centre of the pickup bay for a ₹15 tip.</p><p>Local pickups and open intercity offers refresh every 30 seconds. Reject to see another offer. Accept locks in your intercity fare.</p><p>Night fares rise 25% from 10 PM to 6 AM. Avoid crashes and fines to keep the 30% VIP premium and earn the ₹100 intercity bonus.</p>")}
-      ${guide("Auto repairs", "<p>Find a blue wrench on the map. Stop in the blue service strip and press R or click Repair. Full repairs cost ₹" + repairRate + " per missing health point and remove dents.</p>")}
-      ${guide("Petrol and daily costs", "<p>Stop on the green strip at a pump. Choose an amount and press F. Petrol costs ₹" + price + "/L. Emergency delivery costs ₹" + delivery + " for 1 L.</p><p>Highway tolls cost ₹" + toll + ". Each day lasts 12 minutes. At 6 AM you pay ₹" + food + " for food and ₹" + rent + " for auto rent.</p>")}
+      ${guide("Auto repairs", "<p>Find a blue wrench on the map. Pull off the road and stop in the marked workshop bay. Press R for an estimate, choose how much health to restore, then press R to confirm. Repairs cost ₹" + repairRate + " per missing health point and remove dents.</p>")}
+      ${guide("Petrol and daily costs", "<p>Pull off the road and stop in the marked petrol bay. Choose an amount and press F. Petrol costs ₹" + price + "/L. Emergency delivery costs ₹" + delivery + " for 1 L.</p><p>Highway tolls cost ₹" + toll + ". Each day lasts 12 minutes. At 6 AM you pay ₹" + food + " for food and ₹" + rent + " for auto rent.</p>")}
       ${guide("Road rules", "<p>Keep left. Slow for amber, stop on red and yield to pedestrians. Stay under 40 km/h near schools and hospitals.</p><p>Speeding or driving on the wrong side costs ₹10. Running a red light or hitting a pedestrian costs ₹20. Hitting a vehicle or pedestrian also costs 2% of your fare.</p><p>Brake earlier in rain and fog. Slow before turns to avoid tipping. Zero health ends your run.</p>")}
       ${guide("Driver profile and city mastery", "<p>" + rideCount(save.rides) + " completed · " + save.violations + " violations</p><p>Complete 3 drop-offs per city.</p>" + cities.map((c, i) => '<div class="pitGoal">' + c.name + "<b>" + (save.mastery[i] >= 3 ? "★ Mastered" : save.mastery[i] + " / 3") + "</b></div>").join(""))}
     </section>
@@ -794,7 +886,7 @@ function start(
     }
     if (
       e.target instanceof HTMLInputElement &&
-      e.target.name === "litres" &&
+      (e.target.name === "litres" || e.target.name === "health") &&
       (e.code.startsWith("Arrow") || e.code === "Space")
     )
       return;
@@ -868,7 +960,8 @@ function start(
           ? "Intercity"
           : "Local ride"
         : "Free Ride";
-      $("#request").hidden = !!active() || fareOpen || !!transfer || over;
+      $("#request").hidden =
+        !!job || !!active() || fareOpen || !!transfer || over;
       $("#p0").hidden = !active() || choosing;
       if (choosing) return;
     }
@@ -953,9 +1046,9 @@ function start(
         ? Math.round(customer.fare - payment(customer).deduction)
         : 0);
     const ahead = approach(car),
-      light = ahead ? signal(ahead, elapsed) : null;
+      light = ahead ? signal(ahead, trafficTime) : null;
     const crossing = crossingAhead(car, people, Math.max(6, car.speed * 1.2));
-    const warnings = coaching(car, crossing, ahead, elapsed);
+    const warnings = coaching(car, crossing, ahead, trafficTime);
     const headingX = Math.cos(car.yaw),
       headingZ = Math.sin(car.yaw);
     const limitKph = speedLimit(car),
@@ -998,13 +1091,39 @@ function start(
             : "Brake now · Pickup bay",
         );
     }
-    repair.hidden = !canRepair();
-    if (!repair.hidden) {
-      repair.textContent = "R · Repair to 100% · ₹" + car.damage * repairRate;
-      repair.style.bottom = fuel.litres ? "6%" : "24%";
+    serviceStatus.hidden = !job || view !== "follow";
+    if (job) {
+      const flow = Math.min(1, Math.max(0, (job.progress - 0.25) * 2));
+      const desc =
+        job.kind === "repair"
+          ? "Repairing · +" + Math.round(job.amount * flow) + "%"
+          : "Refuelling · " + (job.amount * flow).toFixed(2) + " L";
+      $("#serviceStatus b").textContent =
+        desc +
+        " · ₹" +
+        (job.kind === "repair"
+          ? Math.round(job.amount * flow) * repairRate
+          : Math.round(job.cost * flow));
+      serviceStatus.querySelector("progress")!.value = job.progress;
+    }
+    workPanel.hidden = !canRepair();
+    if (workPanel.hidden) {
+      quote.hidden = true;
+      repair.disabled = false;
+    } else {
+      const points = healthSlider.valueAsNumber;
+      repair.textContent = quote.hidden
+        ? "R · Repair estimate"
+        : "R · Restore " + points + "% · ₹" + points * repairRate;
+      repair.disabled = !quote.hidden && points * repairRate > save.cash;
+      if (repair.disabled)
+        repair.textContent =
+          "Need ₹" + points * repairRate + " · Insufficient cash";
     }
     const atStation = atPump();
     panel.hidden =
+      !!job ||
+      wait ||
       !stopped() ||
       !fuel.quote(atStation) ||
       view !== "follow" ||
@@ -1037,7 +1156,16 @@ function start(
         " L · ₹" +
         cost
       : "F · Emergency 1 L · ₹" + delivery;
-    if (refill.textContent !== offer) refill.textContent = offer;
+    refill.disabled = cost > save.cash;
+    const label = refill.disabled
+      ? "Need ₹" + cost + " · Insufficient cash"
+      : offer;
+    if (refill.textContent !== label) refill.textContent = label;
+    rescue.hidden =
+      !free ||
+      !!fuel.litres ||
+      save.cash >= (atStation ? price * 0.1 : delivery);
+    refill.hidden = !rescue.hidden;
     const pct = Math.ceil((fuel.litres / capacity) * 100);
     const gauge = $("#fuel progress") as HTMLProgressElement;
     if (gauge.value !== fuel.litres) {
@@ -1233,7 +1361,7 @@ function start(
       point[1] *= ratio;
     }
     resizeFleet(bots, l, day);
-    people = pedestrians(elapsed);
+    people = pedestrians(trafficTime);
     if (world) {
       world.canvas.remove();
       world.dispose();
@@ -1281,6 +1409,12 @@ function start(
     if (mastered) message += " · ★ " + cities[destination].name + " mastered!";
     booking = undefined;
     record(save, "fares", fare);
+    if (free && save.fuelDue > 0) {
+      const payment = Math.min(save.fuelDue, fare);
+      record(save, "petrol", payment);
+      save.fuelDue = Math.round((save.fuelDue - payment) * 100) / 100;
+      message += " · Emergency fuel −" + rupees(payment);
+    }
     if (free) {
       finishFare(fareTicket, fare);
       fareTicket = null;
@@ -1409,19 +1543,38 @@ function start(
     });
     return true;
   }
+  function stepTraffic(step: number) {
+    trafficTime += step;
+    people = pedestrians(trafficTime);
+    animateHits(people, step);
+    trafficStep(bots, step, block, car, trafficTime, people);
+  }
   function tick(dt: number) {
     if (modal.open || over || choosing || fareOpen || (world && view === "map"))
       return;
+    // Pause the trip clock during service, while the street keeps moving.
+    if (job || transfer || (!begun && free && world)) {
+      for (let left = dt; left > 1e-9; left -= 1 / 60)
+        stepTraffic(Math.min(left, 1 / 60));
+    }
+    if (job) {
+      job.progress = Math.min(
+        1,
+        job.progress + dt / (job.kind === "repair" ? 3.6 : 3.2),
+      );
+      serviceAudio(save.sound ? audio : undefined, job.kind, job.progress);
+      if (job.progress >= 1) {
+        const completed = job;
+        job = undefined;
+        serviceAudio(undefined, null, 0);
+        if (completed.kind === "repair") completeRepair(completed);
+        else completeFuel(true, completed.amount);
+      }
+      return;
+    }
     if (!begun) {
       // Animate traffic while parked without starting the shift or spending fuel.
-      if (free && world) {
-        for (let left = dt; left > 0; left -= 1 / 60) {
-          const step = Math.min(left, 1 / 60);
-          elapsed += step;
-          people = pedestrians(elapsed);
-          trafficStep(bots, step, block, car, elapsed, people);
-        }
-      }
+      if (free && world) elapsed += dt;
       if (keys.has("left") || keys.has("right"))
         move(dt, keys, bots, block, slow);
       return;
@@ -1523,10 +1676,8 @@ function start(
       }
     for (let left = dt; left > 0; left -= 1 / 60) {
       const step = Math.min(left, 1 / 60);
-      const t = elapsed - left + step;
-      people = pedestrians(t);
-      animateHits(people, step);
-      trafficStep(bots, step, block, car, t, people);
+      stepTraffic(step);
+      const t = trafficTime;
       if (wait) continue;
       const before = { ...car };
       if (!fuel.litres) car.speed = 0;
@@ -1549,6 +1700,7 @@ function start(
       }
       fuel.consume(car.distance - before.distance);
       save.litres = fuel.litres;
+      if (car.damage !== before.damage) saveCondition();
       const aboard = active();
       if (!wait && car.damage < 100 && !car.tipped) {
         if (
@@ -1747,8 +1899,9 @@ function start(
       save.color,
       view,
       orbit,
-      elapsed,
+      trafficTime,
       transfer?.age,
+      job?.progress,
       goal,
       board.clientWidth,
       board.clientHeight,
@@ -1760,7 +1913,7 @@ function start(
         displayAngle,
         save.color,
         cockpit && view === "follow" ? "cockpit" : view,
-        elapsed,
+        trafficTime,
         orbit,
         goal,
         board.clientWidth / board.clientHeight,
@@ -1776,6 +1929,7 @@ function start(
         hourAt(save.seconds),
         weather(),
         lightsOn(),
+        job,
       );
       lastRender = key;
     }
@@ -1869,8 +2023,9 @@ function start(
           break;
         }
       }
-      for (const s of pumps) place(s, "fuel");
-      for (const s of workshops) place(s, "repair");
+      for (const s of pumps) place({ x: s.x, z: s.z - serviceOffset }, "fuel");
+      for (const s of workshops)
+        place({ x: s.x, z: s.z - serviceOffset }, "repair");
       for (const s of landmarks)
         place(s, s.name === "School" ? "school" : "hospital", s.horizontal);
     }
@@ -2111,9 +2266,10 @@ function start(
     );
   }
   let last = performance.now(),
+    pending = 0,
     ui = 0;
   function loop(now: number) {
-    const dt = Math.min(0.12, (now - last) / 1000);
+    const dt = Math.min(0.25, (now - last) / 1000);
     if (boardOffer.open) {
       const seconds = Math.ceil((expires - now) / 1000);
       if (seconds <= 0) nextOffer();
@@ -2126,9 +2282,14 @@ function start(
       frame = requestAnimationFrame(loop);
       return;
     }
-    if (dt >= 1 / 65) {
-      last = now;
-      tick(dt);
+    last = now;
+    pending += dt;
+    // Keep simulation steps identical at 30, 60 and 120 Hz.
+    if (pending >= 1 / 60) {
+      while (pending >= 1 / 60 && !over) {
+        pending -= 1 / 60;
+        tick(1 / 60);
+      }
       displayAngle = car.yaw;
       if (!modal.open && (view !== "map" || (!world && begun))) paint();
       if (now - ui > 100) {
@@ -2137,6 +2298,10 @@ function start(
       }
     }
     if (!over) frame = requestAnimationFrame(loop);
+  }
+  if (recovered) {
+    saveCondition();
+    warn("Auto recovered at 1% health · Visit a workshop", 5);
   }
   switchView(view);
   frame = requestAnimationFrame(loop);

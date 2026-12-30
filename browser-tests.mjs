@@ -17,7 +17,7 @@ const fixture = {
         `
    bots.length=0;
    window.sim={
-     car, rules, bay:()=>stopBay(active()),
+     car, rules, fuel, serviceOffset, pumps, workshops, save,bots,clocks:()=>[trafficTime,elapsed],bay:()=>stopBay(active()),
      advance(seconds){
        for(let n=0;n<Math.round(seconds*60)&&!over;n++)tick(1/60);
        if(!over)refresh();
@@ -33,7 +33,13 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader"],
 });
 try {
-  for (const name of ["crossing-test", "rollover-test", "ride-test", "smoke"]) {
+  for (const name of [
+    "crossing-test",
+    "rollover-test",
+    "ride-test",
+    "service-test",
+    "smoke",
+  ]) {
     const production = name === "smoke";
     const options = { host: "127.0.0.1", port: 5193, strictPort: false };
     const server = production
